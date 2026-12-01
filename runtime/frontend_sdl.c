@@ -3856,7 +3856,7 @@ static void do_action(int id) {
             "panel up for the whole battle. \xc3\x97" "1 is as usual: \xc3\x97" "1.5 means it takes half as much again, \xc3\x97" "0.5 half, \xc3\x97" "0 nothing.\n\n"
             "Battle log: the lines the game shows in the current battle, in order, the last ones in a panel in the top right corner "
             "(the enemy info takes its place while Examine is open). battle_log.ini sets how many lines the panel shows, and "
-            "file = 1 also keeps every battle in battle_log.txt (next to the game) with the date and time.\n\n"
+            "keep_file = 1 also keeps every battle in battle_log.txt (next to the game) with the date and time.\n\n"
             "Transmog: a character looks as if they wore other equipment, while what they really wear (and every number) stays the same. "
             "Choose the looks opens transmog.ini with each character you have met, a line per slot and what is worn there; "
             "replace \"worn\" with an item's number (Item numbers for transmog lists them all, from your game), "

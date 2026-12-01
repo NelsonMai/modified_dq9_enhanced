@@ -86,19 +86,26 @@ void enemy_info_load(const char* path) {
         return;
     }
     char line[256];
+    int has_unlock = 0, hp = g_need_hp;
     while (fgets(line, sizeof line, f)) {
         char key[64], val[64];
         if (line[0] == '#' || sscanf(line, " %63[a-z_] = %63s", key, val) != 2) continue;
         int v = atoi(val); if (v < 0) v = 0;
-        if (!strcmp(key, "defeats_hp_mp")) g_need_hp = v;
+        if (!strcmp(key, "defeats_hp_mp")) hp = v;
         else if (!strcmp(key, "defeats_elements")) g_need_el = v;
         else if (!strcmp(key, "defeats_status")) g_need_st = v;
         else if (!strcmp(key, "show")) g_always = !strcmp(val, "always");
-        else if (!strcmp(key, "unlock")) g_use = strcmp(val, "defeats") != 0;
+        else if (!strcmp(key, "unlock")) { g_use = strcmp(val, "defeats") != 0; has_unlock = 1; }
         else if (!strcmp(key, "uses_elements")) g_use_el = v ? v : 1;
         else if (!strcmp(key, "uses_status")) g_use_st = v ? v : 1;
     }
     fclose(f);
+    if (has_unlock) g_need_hp = hp;
+    else {                                     /* written by the version that learned by defeats: the new options added */
+        g_use = 1;                             /* (its defeats_hp_mp was for that way; learning by use takes the new default) */
+        f = fopen(path, "w");
+        if (f) { fprintf(f, INI_TEXT, "use", g_use_el, g_use_st, g_need_hp, g_need_el, g_need_st, g_always ? "always" : "examine"); fclose(f); }
+    }
     learned_load();
 }
 

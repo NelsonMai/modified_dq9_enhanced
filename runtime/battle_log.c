@@ -3,7 +3,7 @@
  * the gramarye gruffon.", ...) in order, the last ones in a panel in the top
  * right corner (the enemy info panel takes its place while Examine is open);
  * it starts empty with each battle. battle_log.ini sets how many lines the
- * panel shows, and file = 1 also writes every battle to battle_log.txt next
+ * panel shows, and keep_file = 1 also writes every battle to battle_log.txt next
  * to the game, with the date and time.
  *
  * The lines are the game's own, read as it shows them (nothing about the game
@@ -42,7 +42,7 @@ static const char* const INI_TEXT =
     "# How many of the last lines the panel in the top right corner shows (0: no panel)\n"
     "lines = %d\n"
     "# Also write every battle to battle_log.txt (next to the game), with the date and time: 1 or 0 (0: only the current battle, in the panel)\n"
-    "file = %d\n";
+    "keep_file = %d\n";
 
 void battle_log_load(const char* path) {
     {   /* battle_log.txt in the ini's folder */
@@ -57,14 +57,19 @@ void battle_log_load(const char* path) {
         return;
     }
     char line[256];
+    int has_keep = 0;
     while (fgets(line, sizeof line, f)) {
         char key[64], val[64];
         if (line[0] == '#' || sscanf(line, " %63[a-z_] = %63s", key, val) != 2) continue;
         int v = atoi(val); if (v < 0) v = 0;
         if (!strcmp(key, "lines")) g_lines = v > 40 ? 40 : v;
-        else if (!strcmp(key, "file")) g_file = v != 0;
+        else if (!strcmp(key, "keep_file")) { g_file = v != 0; has_keep = 1; }   /* (not "file": the first version wrote file = 1) */
     }
     fclose(f);
+    if (!has_keep) {                                            /* the first version's file: written again with keep_file */
+        f = fopen(path, "w");
+        if (f) { fprintf(f, INI_TEXT, g_lines, g_file); fclose(f); }
+    }
 }
 
 /* ---------------------------------------------------------------- the game's memory */
