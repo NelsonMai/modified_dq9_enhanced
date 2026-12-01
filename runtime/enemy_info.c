@@ -321,6 +321,36 @@ void wrap_res_factor(Cpu* c) {
     if (g_tried[id][type] < 60000) { g_tried[id][type]++; g_tried_dirty = 1; }
 }
 
+/* The extra status effects' handlers (wrap.txt, overlay 24): (battle, r1 attacker, r2 target, r3 action);
+ * each reads its own resistance byte of the target. A call on a monster counts as a try. */
+static void tried_effect(Cpu* c, int type) {
+    uint32_t idx = c->r[2];
+    if (idx >= N_OBJ) return;
+    uint32_t o = r32(GAMESTATE + 8 + 4 * idx);
+    if (!valid(o)) return;
+    uint32_t fl = r16(o);
+    int id = (int)(r16(o + 2) & 0xFFF);
+    static int log = -1; if (log < 0) log = getenv("DQIX_ENEMYINFO") != NULL;
+    if (log) fprintf(stderr, "reseffect f%llu idx %u type %d id %d flags %04x attacker %u\n", (unsigned long long)g_frame, idx, type, id, fl, c->r[1]);
+    if (!(fl & 0x80) || (fl & 0x800) || !id || id >= MAX_ID) return;
+    if (!g_tried) { g_tried = calloc(MAX_ID, sizeof *g_tried); if (!g_tried) return; }
+    if (g_tried[id][type] < 60000) { g_tried[id][type]++; g_tried_dirty = 1; }
+}
+#define EFFECT(name, type) \
+    void wrap_res_##name##_orig(Cpu* c); \
+    void wrap_res_##name(Cpu* c) { tried_effect(c, type); wrap_res_##name##_orig(c); }
+EFFECT(stun, 15)   /* func_ov024_021e2bd0 */
+EFFECT(blunt, 18)   /* func_ov024_021e2ebc */
+EFFECT(poison, 16)   /* func_ov024_021e303c */
+EFFECT(snooze, 10)   /* func_ov024_021e33a4 */
+EFFECT(sap, 19)   /* func_ov024_021e3594 */
+EFFECT(fuddle, 13)   /* func_ov024_021e386c */
+EFFECT(paralysis, 17)   /* func_ov024_021e3a34 */
+EFFECT(spooky, 21)   /* func_ov024_021e3d88 */
+EFFECT(dazzle, 9)   /* func_ov024_021e43e0 */
+EFFECT(whack, 11)   /* func_ov024_021e4604 */
+EFFECT(whack2, 11)   /* func_ov024_021e05fc */
+
 static void res_line(char* out, size_t cap, const char* label, const uint8_t* res, int from, int to, int kind) {
     size_t o = 0; int groups = 0, done[N_RES] = { 0 };
     out[0] = 0;
