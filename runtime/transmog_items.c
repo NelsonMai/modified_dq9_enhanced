@@ -153,7 +153,11 @@ uint8_t* gpc_file(const uint8_t* g, uint32_t glen, const char* name, uint32_t* o
     for (uint32_t k = 0; k < count && 12 * k + 12 <= infolen; k++) {
         if (rd32(info + 12 * k) != want) continue;
         uint32_t off = (rd32(info + 12 * k + 4) & 0xFFFFFF) * 4 + first, size = rd32(info + 12 * k + 8) & 0xFFFFFF;
-        if (off < glen && size <= glen - off) out = l5_unpack(g + off, size, outlen);
+        if (off >= glen || size > glen - off) break;
+        if (rd32(g + 16) & 0x10000000) {                       /* the archive's files stored as they are (actdt_a/b.gp2) */
+            out = malloc(size ? size : 1);
+            if (out) { memcpy(out, g + off, size); *outlen = size; }
+        } else out = l5_unpack(g + off, size, outlen);
         break;
     }
     free(info);
