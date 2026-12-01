@@ -1,8 +1,9 @@
 /* Enemy info (Mods > Enemy info in battles): a panel during battles with each
  * enemy's HP and MP, its weaknesses and resistances to the elements and to
- * status effects. What it shows grows with how often that monster has been
- * defeated (the Defeated Monster List's count): HP and MP after a quarter of
- * enemy_info_defeats, the elements after half, the statuses after all of them.
+ * status effects, while the battle's Examine message is open (or always, if
+ * chosen). What it shows grows with how often that monster has been defeated
+ * (the Defeated Monster List's count): enemy_info.ini sets how many defeats
+ * show the HP and MP, the elements and the status effects.
  * Nothing about the monsters is kept in this project: everything comes from
  * the player's ROM and the game's memory.
  *
@@ -22,7 +23,10 @@
  *     battle: flags 0x80 and not 0x800, +2 its ID, +0x138 its current stats
  *     (HP, MP, max HP, max MP).
  *   GameState + 0x75F0: the Defeated Monster List, a word a monster in the
- *     list's order: bits 0-9 how often it was defeated. */
+ *     list's order: bits 0-9 how often it was defeated.
+ *   0x02184290 (overlay 0, the battle): the battle menu; +0x1a8 its command
+ *     cursor (0 Fight, 1 Examine, 2 Flee, 3 Misc.), +0x349 bit 0x40 while a
+ *     battle message is open (Examine's among them). */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -33,9 +37,39 @@
 
 uint64_t overlays_loaded_mask(void);          /* dispatch.c: bit n = overlay n is in memory */
 
-static int g_on = 1, g_need = 1;
+static int g_on = 1;
+static int g_need_hp = 1, g_need_el = 1, g_need_st = 1, g_always;   /* enemy_info.ini */
 
-void enemy_info_set(int on, int defeats_for_all) { g_on = on; g_need = defeats_for_all < 1 ? 1 : defeats_for_all; }
+void enemy_info_set(int on) { g_on = on; }
+
+static const char* const INI_TEXT =
+    "# DQIX enemy info (Mods > Enemy info in battles): the panel with the enemies' HP, weaknesses and resistances.\n"
+    "# How many times a monster must have been defeated (the Defeated Monster List's count) before each part shows:\n"
+    "defeats_hp_mp = %d\n"
+    "defeats_elements = %d\n"
+    "defeats_status = %d\n"
+    "# When it shows: examine (while the battle's Examine message is open) or always (the whole battle)\n"
+    "show = %s\n";
+
+void enemy_info_load(const char* path) {
+    FILE* f = fopen(path, "r");
+    if (!f) {                                                   /* not there yet: write it with the defaults */
+        f = fopen(path, "w");
+        if (f) { fprintf(f, INI_TEXT, g_need_hp, g_need_el, g_need_st, g_always ? "always" : "examine"); fclose(f); }
+        return;
+    }
+    char line[256];
+    while (fgets(line, sizeof line, f)) {
+        char key[64], val[64];
+        if (line[0] == '#' || sscanf(line, " %63[a-z_] = %63s", key, val) != 2) continue;
+        int v = atoi(val); if (v < 0) v = 0;
+        if (!strcmp(key, "defeats_hp_mp")) g_need_hp = v;
+        else if (!strcmp(key, "defeats_elements")) g_need_el = v;
+        else if (!strcmp(key, "defeats_status")) g_need_st = v;
+        else if (!strcmp(key, "show")) g_always = !strcmp(val, "always");
+    }
+    fclose(f);
+}
 
 /* ---------------------------------------------------------------- the game's memory */
 static int valid(uint32_t a) { return (a >> 22) == (0x02000000u >> 22); }
@@ -45,6 +79,14 @@ static uint32_t r16(uint32_t a) { const uint8_t* p = ram(a); return (uint32_t)p[
 #define GAMESTATE 0x020F33D8u
 #define N_OBJ 0xE9
 #define DEFEATED (GAMESTATE + 0x75F0u)
+#define BATTLE_MENU 0x02184290u
+
+/* The battle's Examine message is open: the command cursor on Examine and a message shown. */
+static int examining(void) {
+    uint32_t m = r32(BATTLE_MENU);
+    if (!valid(m)) return 0;
+    return ram(m + 0x1A8)[0] == 1 && (ram(m + 0x349)[0] & 0x40);
+}
 
 /* ---------------------------------------------------------------- the ROM's monster data */
 #define MAX_ID 1024
@@ -186,6 +228,7 @@ static int line(int x, int y, int max_w, float px, uint32_t c, const char* s) {
 const uint8_t* enemy_info_draw(int ww, int wh, int* rect) {
     rect[0] = rect[1] = rect[2] = rect[3] = 0;
     if (!g_on || !g_rom || !text_ready() || !(overlays_loaded_mask() & 1) || !valid(r32(GAMESTATE + 8))) { g_shown = 0; return NULL; }
+    if (!g_always && !examining()) { g_shown = 0; return NULL; }
     load(g_fw_language);
     if (!g_mon) return NULL;
     Group gr[8];
@@ -193,7 +236,7 @@ const uint8_t* enemy_info_draw(int ww, int wh, int* rect) {
     if (!ng) { g_shown = 0; return NULL; }
 
     /* what it would show: if nothing changed (nor the window's size), the old layer stays */
-    char sig[2048]; size_t so = (size_t)snprintf(sig, sizeof sig, "%d %d %d|", ww, wh, g_need);
+    char sig[2048]; size_t so = (size_t)snprintf(sig, sizeof sig, "%d %d %d %d %d|", ww, wh, g_need_hp, g_need_el, g_need_st);
     for (int k = 0; k < ng && so < sizeof sig - 64; k++) {
         so += (size_t)snprintf(sig + so, sizeof sig - so, "%d:%d:%d:%d", gr[k].id, defeats(gr[k].id), gr[k].mp, gr[k].n);
         for (int j = 0; j < gr[k].n && so < sizeof sig - 16; j++) so += (size_t)snprintf(sig + so, sizeof sig - so, ",%d", gr[k].hp[j]);
@@ -212,14 +255,18 @@ const uint8_t* enemy_info_draw(int ww, int wh, int* rect) {
     int y = pad, tw = pw - 2 * pad;
     for (int k = 0; k < ng && y < maxh - lh; k++) {
         const Mon* mo = gr[k].id < MAX_ID ? &g_mon[gr[k].id] : NULL;
-        int d = defeats(gr[k].id), need = g_need;
-        int know_hp = d >= (need + 3) / 4, know_el = d >= (need + 1) / 2, know_st = d >= need;
+        int d = defeats(gr[k].id);
+        int know_hp = d >= g_need_hp, know_el = d >= g_need_el, know_st = d >= g_need_st;
+        int need = g_need_hp > g_need_el ? g_need_hp : g_need_el; if (g_need_st > need) need = g_need_st;
         char t[512];
         if (k) { fill(pad, y, tw, 1, 0x34406A, 255); y += pad / 2; }
         snprintf(t, sizeof t, gr[k].n > 1 ? "%s x%d" : "%s", mo && mo->name[0] ? mo->name : "?", gr[k].n);
         y = line(pad, y, tw, px, WHITE, t);
         if (!mo || !mo->have) { y = line(pad, y, tw, sp, GREY, "(not in the ROM's monster data)"); continue; }
-        if (!d) { y = line(pad, y, tw, sp, GREY, "Not defeated yet: nothing known"); continue; }
+        if (!know_hp && !know_el && !know_st) {
+            snprintf(t, sizeof t, d ? "Defeated %d times: nothing known yet" : "Not defeated yet: nothing known", d);
+            y = line(pad, y, tw, sp, GREY, t); continue;
+        }
         if (know_hp) {
             size_t o = 0; t[0] = 0;
             for (int j = 0; j < gr[k].n; j++)
@@ -241,7 +288,7 @@ const uint8_t* enemy_info_draw(int ww, int wh, int* rect) {
             res_line(t, sizeof t, "Status, immune: ", r, 7, N_RES - 1, 2); if (t[0]) { y = line(pad, y, tw, sp, IMMUNE, t); any = 1; }
             if (!any) y = line(pad, y, tw, sp, GREY, "Status effects: no resistance");
         }
-        if (!know_st) {
+        if (d < need) {
             snprintf(t, sizeof t, "Defeated %d of %d times: more to learn", d, need);
             y = line(pad, y, tw, sp, GREY, t);
         }
@@ -268,7 +315,7 @@ void enemy_info_layer_size(int* w, int* h) { *w = LW; *h = LH; }
 void enemy_info_log(void) {
     static int on = -1; static int tick;
     if (on < 0) on = getenv("DQIX_ENEMYINFO") != NULL;
-    if (!on || ++tick % 60 || !g_rom || !(overlays_loaded_mask() & 1) || !valid(r32(GAMESTATE + 8))) return;
+    if (!on || ++tick % 30 || !g_rom || !(overlays_loaded_mask() & 1) || !valid(r32(GAMESTATE + 8))) return;
     load(g_fw_language);
     if (!g_mon) return;
     Group gr[8]; int ng = collect(gr, 8);
@@ -278,7 +325,7 @@ void enemy_info_log(void) {
         if (!mo) continue;
         res_line(w, sizeof w, "weak ", mo->res, 0, 6, 0); res_line(r, sizeof r, "resists ", mo->res, 0, 6, 1); res_line(i, sizeof i, "immune ", mo->res, 0, 6, 2);
         res_line(sw, sizeof sw, "s-weak ", mo->res, 7, N_RES - 1, 0); res_line(sr, sizeof sr, "s-resists ", mo->res, 7, N_RES - 1, 1); res_line(si, sizeof si, "s-immune ", mo->res, 7, N_RES - 1, 2);
-        fprintf(stderr, "enemyinfo f%llu id %d \"%s\" x%d HP %d/%d defeated %d list %d | %s | %s | %s | %s | %s | %s\n", (unsigned long long)g_frame,
+        fprintf(stderr, "enemyinfo f%llu examine %d id %d \"%s\" x%d HP %d/%d defeated %d list %d | %s | %s | %s | %s | %s | %s\n", (unsigned long long)g_frame, examining(),
                 gr[k].id, mo->name, gr[k].n, gr[k].hp[0], gr[k].maxhp[0], defeats(gr[k].id), mo->list, w, r, i, sw, sr, si);
     }
 }
