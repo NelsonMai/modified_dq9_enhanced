@@ -148,35 +148,35 @@ typedef struct {
 static const Words W_EN = {
     { "Fire", "Ice", "Wind", "Blast", "Earth", "Dark", "Light" },
     { [7] = "Drain Magic", "Dazzle", "Snooze", "Whack", NULL, "Fuddle", "Fizzle", "Stun", "Poison", "Paralysis", "Blunt", "Sap", "Decelerate", "Spooky Aura", "Charm" },
-    "HP", "MP", "\xe2\x88\x92 resists   + weak   (how much less or more it takes)", "immune", "imm.",
+    "HP", "MP", "\xc3\x97 what it takes: \xc3\x97" "1 as usual, \xc3\x97" "0.5 half, \xc3\x97" "2 double, \xc3\x97" "0 immune", "immune", "imm.",
     "Status effects: no resistance", "Status effects: ?", "Defeated %d of %d times: more to learn",
     "Not defeated yet: defeat it once to learn about it", "Not defeated yet: defeat it %d times to learn about it",
 };
 static const Words W_DE = {
     { "Feuer", "Eis", "Wind", "Explos.", "Erde", "Dunkel", "Licht" },
     { [7] = "Magieentzug", "Fata Morgana", "G\xc3\xa4hn", "Wupp", NULL, "Wirrwarr", "\xc3\x84tsch", "Bet\xc3\xa4ubung", "Gift", "L\xc3\xa4hmung", "Flau", "Schw\xc3\xa4" "chung", "Verlangsamung", "Unheimliche Aura", "Charme" },
-    "LP", "MP", "\xe2\x88\x92 widersteht   + anf\xc3\xa4llig   (wie viel weniger oder mehr es abbekommt)", "immun", "imm.",
+    "LP", "MP", "\xc3\x97 was es abbekommt: \xc3\x97" "1 normal, \xc3\x97" "0.5 halb, \xc3\x97" "2 doppelt, \xc3\x97" "0 immun", "immun", "imm.",
     "Statuseffekte: kein Widerstand", "Statuseffekte: ?", "%d von %d Mal besiegt: es gibt noch mehr zu erfahren",
     "Noch nicht besiegt: einmal besiegen, um mehr zu erfahren", "Noch nicht besiegt: %d-mal besiegen, um mehr zu erfahren",
 };
 static const Words W_FR = {
     { "Feu", "Glace", "Vent", "Explos.", "Terre", "T\xc3\xa9n\xc3\xa8" "b.", "Lumi\xc3\xa8re" },
     { [7] = "Aspirmagie", "Illusion", "Torpeur", "Kill", NULL, "Confusion", "Antimagie", "\xc3\x89tourdissement", "Poison", "Paralysie", "Ramollo", "Alt\xc3\xa9ration", "D\xc3\xa9" "c\xc3\xa9l\xc3\xa9ro", "Aura de peur", "Charme" },
-    "PV", "PM", "\xe2\x88\x92 r\xc3\xa9siste   + faible   (combien il subit en moins ou en plus)", "immunis\xc3\xa9", "imm.",
+    "PV", "PM", "\xc3\x97 ce qu'il subit : \xc3\x97" "1 normal, \xc3\x97" "0.5 moiti\xc3\xa9, \xc3\x97" "2 double, \xc3\x97" "0 immunis\xc3\xa9", "immunis\xc3\xa9", "imm.",
     "Alt\xc3\xa9rations : aucune r\xc3\xa9sistance", "Alt\xc3\xa9rations : ?", "Vaincu %d fois sur %d : il reste \xc3\xa0 apprendre",
     "Jamais vaincu : battez-le une fois pour en savoir plus", "Jamais vaincu : battez-le %d fois pour en savoir plus",
 };
 static const Words W_ES = {
     { "Fuego", "Hielo", "Viento", "Explos.", "Tierra", "Oscur.", "Luz" },
     { [7] = "Absorci\xc3\xb3n de magia", "Enga\xc3\xb1o ilusorio", "Sue\xc3\xb1o", "Muerte", NULL, "Confusi\xc3\xb3n", "Negaci\xc3\xb3n m\xc3\xa1gica", "Aturdimiento", "Veneno", "Par\xc3\xa1lisis", "Alicaimiento", "Debilitaci\xc3\xb3n", "Decelerar", "Aura espeluznante", "Encanto" },
-    "PV", "PM", "\xe2\x88\x92 resiste   + d\xc3\xa9" "bil   (cu\xc3\xa1nto recibe de menos o de m\xc3\xa1s)", "inmune", "inm.",
+    "PV", "PM", "\xc3\x97 lo que recibe: \xc3\x97" "1 normal, \xc3\x97" "0.5 la mitad, \xc3\x97" "2 el doble, \xc3\x97" "0 inmune", "inmune", "inm.",
     "Estados: sin resistencia", "Estados: ?", "Derrotado %d de %d veces: a\xc3\xban queda por saber",
     "A\xc3\xban no derrotado: derr\xc3\xb3talo una vez para saber m\xc3\xa1s", "A\xc3\xban no derrotado: derr\xc3\xb3talo %d veces para saber m\xc3\xa1s",
 };
 static const Words W_IT = {
     { "Fuoco", "Ghiaccio", "Vento", "Esplos.", "Terra", "Oscur.", "Luce" },
     { [7] = "Rubamagia", "Illusyo", "Ninnananna", "Morte istantanea", NULL, "Caos", "Contromagia", "Stordimento", "Veleno", "Paralisi", "Calattacco", "Debilis", "Velocimeno", "Aura mostruosa", "Charme" },
-    "PV", "PM", "\xe2\x88\x92 resiste   + debole   (quanto subisce in meno o in pi\xc3\xb9)", "immune", "imm.",
+    "PV", "PM", "\xc3\x97 quanto subisce: \xc3\x97" "1 normale, \xc3\x97" "0.5 met\xc3\xa0, \xc3\x97" "2 doppio, \xc3\x97" "0 immune", "immune", "imm.",
     "Stati: nessuna resistenza", "Stati: ?", "Sconfitto %d volte su %d: c'\xc3\xa8 altro da scoprire",
     "Mai sconfitto: sconfiggilo una volta per saperne di pi\xc3\xb9", "Mai sconfitto: sconfiggilo %d volte per saperne di pi\xc3\xb9",
 };
@@ -261,12 +261,13 @@ static void res_colors(int v, uint32_t* fg, uint32_t* bg) {
     else if (v < 100) { *fg = 0xA8DCFF; *bg = 0x162C40; }
     else              { *fg = 0x7A84A8; *bg = 0x161D36; }
 }
-/* "−50%", "+25%", "immune", or "·" (as usual); pct: with the % sign. */
+/* The factor the game multiplies the damage or the effect's chance by: "×1.5", "×0.5", "×0" (immune),
+ * "×1" (as usual); the value is the percent taken (100 as usual). */
 static void res_value(int v, char* out, size_t cap, int pct) {
-    if (v == 0) snprintf(out, cap, "%s", pct ? words()->immune : words()->imm);
-    else if (v > 100) snprintf(out, cap, pct ? "+%d%%" : "+%d", v - 100);
-    else if (v < 100) snprintf(out, cap, pct ? "\xe2\x88\x92%d%%" : "\xe2\x88\x92%d", 100 - v);
-    else snprintf(out, cap, "\xc2\xb7");
+    (void)pct;
+    if (v % 100 == 0) snprintf(out, cap, "\xc3\x97%d", v / 100);
+    else if (v % 10 == 0) snprintf(out, cap, "\xc3\x97%d.%d", v / 100, v / 10 % 10);
+    else snprintf(out, cap, "\xc3\x97%d.%02d", v / 100, v % 100);
 }
 
 /* ---------------------------------------------------------------- the panel */
@@ -367,7 +368,7 @@ const uint8_t* enemy_info_draw(int ww, int wh, int* rect) {
             y += ch + pad / 2;
         }
         if (know_st) {                                          /* the status effects: a row per strength */
-            int done[N_RES] = { 0 }, any = 0, lw = text_width(sp, L->immune) + pad;
+            int done[N_RES] = { 0 }, any = 0, lw = text_width(sp, "\xc3\x97" "0.25") + pad;
             for (;;) {
                 int best = -1;
                 for (int e = 7; e < N_RES; e++) {
@@ -394,7 +395,7 @@ const uint8_t* enemy_info_draw(int ww, int wh, int* rect) {
             }
             if (!any) y = line(pad, y, tw, sp, GREY, L->none);
         } else {                                                /* not learned yet */
-            int lw = text_width(sp, L->immune) + pad;
+            int lw = text_width(sp, "\xc3\x97" "0.25") + pad;
             text_draw(g_rgb, LW, LH, pad, y, sp, GREY, "?");
             y = line(pad + lw, y, tw - lw, sp, GREY, L->unknown);
         }
