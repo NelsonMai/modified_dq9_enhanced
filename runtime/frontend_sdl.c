@@ -1223,6 +1223,7 @@ void frontend_init(int argc, char** argv) {
         second_window_sync();
         atexit(settings_save);
         atexit(enemy_info_save);                                   /* what was tried on each monster (enemy_info_learned.txt) */
+        atexit(battle_log_save);                                   /* (keep_file = 1: the battle that was going on) */
         session_lobby_hook = lobby_hook;
         air_idle_hook = idle_pump;
     }

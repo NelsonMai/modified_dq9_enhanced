@@ -9,6 +9,7 @@ void battle_log_set(int on);                /* kept and shown at all (Mods > Bat
 void battle_log_load(const char* path);
 const char* battle_log_file(void);          /* battle_log.txt's path */
 void battle_log_frame(void);                /* once a frame: reads the message being shown */
+void battle_log_save(void);                 /* keep_file = 1: writes what the current battle has so far (at exit) */
 /* Its layer for a window ww x wh: RGBA rows top-down, or NULL if unchanged; rect gets
  * where it goes (x, y, w, h in window pixels; w 0: not shown). */
 const uint8_t* battle_log_draw(int ww, int wh, int* rect);

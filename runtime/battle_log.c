@@ -96,17 +96,34 @@ static int g_n, g_battle, g_changed = 1;
 static char g_last[MSG_MAX];                                    /* the last message read */
 static char g_before[MSG_MAX];                                  /* the last message before this battle (not its own) */
 
+/* keep_file = 1: the battle's lines collected here and written to battle_log.txt when it ends
+ * (no file opened during a battle) */
+static char* g_pending; static size_t g_pend_n, g_pend_cap;
 static void file_line(const char* s, int heading) {
     if (!g_file) return;
-    FILE* f = fopen(g_file_path, "a");
-    if (!f) return;
+    char tmp[300];
     if (heading) {
         time_t t = time(NULL); struct tm* tm = localtime(&t); char d[64] = "";
         if (tm) strftime(d, sizeof d, "%Y-%m-%d %H:%M:%S", tm);
-        fprintf(f, "\n=== %s ===\n", d);
-    } else fprintf(f, "%s\n", s);
-    fclose(f);
+        snprintf(tmp, sizeof tmp, "\n=== %s ===\n", d);
+    } else snprintf(tmp, sizeof tmp, "%s\n", s);
+    size_t n = strlen(tmp);
+    if (g_pend_n + n + 1 > g_pend_cap) {
+        size_t cap = g_pend_cap ? g_pend_cap * 2 : 4096;
+        while (cap < g_pend_n + n + 1) cap *= 2;
+        char* p = realloc(g_pending, cap);
+        if (!p) return;
+        g_pending = p; g_pend_cap = cap;
+    }
+    memcpy(g_pending + g_pend_n, tmp, n + 1); g_pend_n += n;
 }
+static void file_flush(void) {
+    if (!g_pend_n) return;
+    FILE* f = fopen(g_file_path, "a");
+    if (f) { fwrite(g_pending, 1, g_pend_n, f); fclose(f); }
+    g_pend_n = 0;
+}
+void battle_log_save(void) { file_flush(); }
 
 static void add(const char* s) {
     if (g_n == N_KEEP) { memmove(g_keep[0], g_keep[1], sizeof g_keep[0] * (N_KEEP - 1)); g_n--; }
@@ -145,7 +162,7 @@ void battle_log_frame(void) {
     if (!g_on || !g_rom) return;
     char m[MSG_MAX]; message(m, sizeof m);
     if (!in_battle()) {
-        if (g_battle) { g_battle = 0; g_changed = 1; }
+        if (g_battle) { g_battle = 0; g_changed = 1; file_flush(); }
         snprintf(g_before, sizeof g_before, "%s", m);
         return;
     }
@@ -200,11 +217,9 @@ const uint8_t* battle_log_draw(int ww, int wh, int* rect) {
     int m = (int)(px * 0.9f), pad = (int)(px * 0.55f);
     int pw = (int)(px * 24); if (pw > ww * 2 / 5) pw = ww * 2 / 5; if (pw < 240) pw = 240;
     int maxh = wh / 2; if (maxh < 120) maxh = 120;
-    if (!grow(pw, maxh)) return NULL;
     const uint32_t BG = 0x0E1428, EDGE = 0x5A6CA8, GREY = 0x9AA3BE;
-    fill(0, 0, pw, maxh, BG, 190);
     int tw = pw - 2 * pad;
-    /* the last lines that fit (each wrapped): measured on a scratch strip first, newest at the bottom */
+    /* the last lines that fit (each wrapped), measured first, newest at the bottom */
     int first = g_n - g_lines; if (first < 0) first = 0;
     int lh = (int)(px * 1.25f), avail = maxh - 2 * pad - lh - pad / 2, used = 0;
     for (int i = g_n - 1; i >= first; i--) {
@@ -212,6 +227,12 @@ const uint8_t* battle_log_draw(int ww, int wh, int* rect) {
         if (used + rows * lh > avail) { first = i + 1; break; }
         used += rows * lh;
     }
+    {   /* only as tall as that (the layer is cleared and sent to the GPU row by row) */
+        int h = 2 * pad + lh + pad / 2 + used + 2;
+        if (h < maxh) maxh = h;
+    }
+    if (!grow(pw, maxh)) return NULL;
+    fill(0, 0, pw, maxh, BG, 190);
     int y = pad;
     text_draw(g_rgb, LW, LH, pad, y, px * 0.8f, GREY, title());
     y += lh;

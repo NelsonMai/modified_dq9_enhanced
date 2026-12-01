@@ -517,9 +517,15 @@ static int line(int x, int y, int max_w, float px, uint32_t c, const char* s) {
 
 const uint8_t* enemy_info_draw(int ww, int wh, int* rect) {
     rect[0] = rect[1] = rect[2] = rect[3] = 0;
-    {   /* what was tried, written down every 2 seconds at most */
-        static uint64_t last;
-        if (g_tried_dirty && g_frame - last >= 120) { learned_save(); last = g_frame; }
+    {   /* what was tried, written down after the battle (no file written during one: it can take a frame's
+         * time on a slow card); in a long battle once a minute at most */
+        static uint64_t since;                                  /* the frame of the first try not written yet */
+        if (!g_tried_dirty) since = 0;
+        else {
+            if (!since) since = g_frame ? g_frame : 1;
+            int battle = (overlays_loaded_mask() & 1) && valid(r32(GAMESTATE + 8));
+            if (!battle || g_frame - since >= 3600) { learned_save(); since = 0; }
+        }
     }
     if (!g_on || !g_rom || !text_ready() || !(overlays_loaded_mask() & 1) || !valid(r32(GAMESTATE + 8))) { g_shown = 0; return NULL; }
     if (!g_always && !examining()) { g_shown = 0; return NULL; }
