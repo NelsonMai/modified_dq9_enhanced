@@ -12,8 +12,8 @@
  *     132 bytes a monster: +0 its ID (bits 0-11), +92 HP, MP, attack, defence,
  *     agility (halfwords), +108 22 resistances, each the percent of the damage
  *     or the effect it takes (100 as usual, 125 weak, 50 half, 0 immune):
- *     fire, ice, wind, blast, earth, dark, light, Drain Magic, Dazzle, Snooze,
- *     Whack, (an unknown one), Fuddle, Fizzle, Stun, Poison, Paralysis, Blunt,
+ *     fire, ice, wind, blast, earth, dark, light, non-elemental (always 100,
+ *     not shown), Dazzle, Snooze, Whack, Drain Magic, Fuddle, Fizzle, Stun, Poison, Paralysis, Blunt,
  *     Sap, Decelerate, Spooky Aura, Charm.
  *   data/prm/mon_data.gp2, mon_data_<lang>.nat: a word (the number), then 28
  *     bytes a monster: +0 the offset of its name in the texts that follow,
@@ -148,7 +148,7 @@ typedef struct {
 } Words;
 static const Words W_EN = {
     { "Fire", "Ice", "Wind", "Blast", "Earth", "Dark", "Light" },
-    { [7] = "Drain Magic", "Dazzle", "Snooze", "Whack", NULL, "Fuddle", "Fizzle", "Stun", "Poison", "Paralysis", "Blunt", "Sap", "Decelerate", "Spooky Aura", "Charm" },
+    { [7] = NULL, "Dazzle", "Snooze", "Whack", "Drain Magic", "Fuddle", "Fizzle", "Stun", "Poison", "Paralysis", "Blunt", "Sap", "Decelerate", "Spooky Aura", "Charm" },
     "HP", "MP", "\xc3\x97 what it takes: \xc3\x97" "1 as usual, \xc3\x97" "0.5 half, \xc3\x97" "2 double, \xc3\x97" "0 immune", "immune", "imm.",
     "Status effects: no resistance", "Status effects: ?", "Defeated %d of %d times: more to learn",
     "Not defeated yet: defeat it once to learn about it", "Not defeated yet: defeat it %d times to learn about it",
@@ -156,7 +156,7 @@ static const Words W_EN = {
 };
 static const Words W_DE = {
     { "Feuer", "Eis", "Wind", "Explos.", "Erde", "Dunkel", "Licht" },
-    { [7] = "Magieentzug", "Fata Morgana", "G\xc3\xa4hn", "Wupp", NULL, "Wirrwarr", "\xc3\x84tsch", "Bet\xc3\xa4ubung", "Gift", "L\xc3\xa4hmung", "Flau", "Schw\xc3\xa4" "chung", "Verlangsamung", "Unheimliche Aura", "Charme" },
+    { [7] = NULL, "Fata Morgana", "G\xc3\xa4hn", "Wupp", "Magieentzug", "Wirrwarr", "\xc3\x84tsch", "Bet\xc3\xa4ubung", "Gift", "L\xc3\xa4hmung", "Flau", "Schw\xc3\xa4" "chung", "Verlangsamung", "Unheimliche Aura", "Charme" },
     "LP", "MP", "\xc3\x97 was es abbekommt: \xc3\x97" "1 normal, \xc3\x97" "0.5 halb, \xc3\x97" "2 doppelt, \xc3\x97" "0 immun", "immun", "imm.",
     "Statuseffekte: kein Widerstand", "Statuseffekte: ?", "%d von %d Mal besiegt: es gibt noch mehr zu erfahren",
     "Noch nicht besiegt: einmal besiegen, um mehr zu erfahren", "Noch nicht besiegt: %d-mal besiegen, um mehr zu erfahren",
@@ -164,7 +164,7 @@ static const Words W_DE = {
 };
 static const Words W_FR = {
     { "Feu", "Glace", "Vent", "Explos.", "Terre", "T\xc3\xa9n\xc3\xa8" "b.", "Lumi\xc3\xa8re" },
-    { [7] = "Aspirmagie", "Illusion", "Torpeur", "Kill", NULL, "Confusion", "Antimagie", "\xc3\x89tourdissement", "Poison", "Paralysie", "Ramollo", "Alt\xc3\xa9ration", "D\xc3\xa9" "c\xc3\xa9l\xc3\xa9ro", "Aura de peur", "Charme" },
+    { [7] = NULL, "Illusion", "Torpeur", "Kill", "Aspirmagie", "Confusion", "Antimagie", "\xc3\x89tourdissement", "Poison", "Paralysie", "Ramollo", "Alt\xc3\xa9ration", "D\xc3\xa9" "c\xc3\xa9l\xc3\xa9ro", "Aura de peur", "Charme" },
     "PV", "PM", "\xc3\x97 ce qu'il subit : \xc3\x97" "1 normal, \xc3\x97" "0.5 moiti\xc3\xa9, \xc3\x97" "2 double, \xc3\x97" "0 immunis\xc3\xa9", "immunis\xc3\xa9", "imm.",
     "Alt\xc3\xa9rations : aucune r\xc3\xa9sistance", "Alt\xc3\xa9rations : ?", "Vaincu %d fois sur %d : il reste \xc3\xa0 apprendre",
     "Jamais vaincu : battez-le une fois pour en savoir plus", "Jamais vaincu : battez-le %d fois pour en savoir plus",
@@ -172,7 +172,7 @@ static const Words W_FR = {
 };
 static const Words W_ES = {
     { "Fuego", "Hielo", "Viento", "Explos.", "Tierra", "Oscur.", "Luz" },
-    { [7] = "Absorci\xc3\xb3n de magia", "Enga\xc3\xb1o ilusorio", "Sue\xc3\xb1o", "Muerte", NULL, "Confusi\xc3\xb3n", "Negaci\xc3\xb3n m\xc3\xa1gica", "Aturdimiento", "Veneno", "Par\xc3\xa1lisis", "Alicaimiento", "Debilitaci\xc3\xb3n", "Decelerar", "Aura espeluznante", "Encanto" },
+    { [7] = NULL, "Enga\xc3\xb1o ilusorio", "Sue\xc3\xb1o", "Muerte", "Absorci\xc3\xb3n de magia", "Confusi\xc3\xb3n", "Negaci\xc3\xb3n m\xc3\xa1gica", "Aturdimiento", "Veneno", "Par\xc3\xa1lisis", "Alicaimiento", "Debilitaci\xc3\xb3n", "Decelerar", "Aura espeluznante", "Encanto" },
     "PV", "PM", "\xc3\x97 lo que recibe: \xc3\x97" "1 normal, \xc3\x97" "0.5 la mitad, \xc3\x97" "2 el doble, \xc3\x97" "0 inmune", "inmune", "inm.",
     "Estados: sin resistencia", "Estados: ?", "Derrotado %d de %d veces: a\xc3\xban queda por saber",
     "A\xc3\xban no derrotado: derr\xc3\xb3talo una vez para saber m\xc3\xa1s", "A\xc3\xban no derrotado: derr\xc3\xb3talo %d veces para saber m\xc3\xa1s",
@@ -180,7 +180,7 @@ static const Words W_ES = {
 };
 static const Words W_IT = {
     { "Fuoco", "Ghiaccio", "Vento", "Esplos.", "Terra", "Oscur.", "Luce" },
-    { [7] = "Rubamagia", "Illusyo", "Ninnananna", "Morte istantanea", NULL, "Caos", "Contromagia", "Stordimento", "Veleno", "Paralisi", "Calattacco", "Debilis", "Velocimeno", "Aura mostruosa", "Charme" },
+    { [7] = NULL, "Illusyo", "Ninnananna", "Morte istantanea", "Rubamagia", "Caos", "Contromagia", "Stordimento", "Veleno", "Paralisi", "Calattacco", "Debilis", "Velocimeno", "Aura mostruosa", "Charme" },
     "PV", "PM", "\xc3\x97 quanto subisce: \xc3\x97" "1 normale, \xc3\x97" "0.5 met\xc3\xa0, \xc3\x97" "2 doppio, \xc3\x97" "0 immune", "immune", "imm.",
     "Stati: nessuna resistenza", "Stati: ?", "Sconfitto %d volte su %d: c'\xc3\xa8 altro da scoprire",
     "Mai sconfitto: sconfiggilo una volta per saperne di pi\xc3\xb9", "Mai sconfitto: sconfiggilo %d volte per saperne di pi\xc3\xb9",
@@ -193,8 +193,8 @@ static const Words* words(void) {
 
 /* ---------------------------------------------------------------- the battle */
 static const char* const RES_NAME[N_RES] = {
-    "Fire", "Ice", "Wind", "Blast", "Earth", "Dark", "Light", "Drain Magic", "Dazzle", "Snooze",
-    "Whack", NULL, "Fuddle", "Fizzle", "Stun", "Poison", "Paralysis", "Blunt", "Sap", "Decelerate", "Spooky Aura", "Charm",
+    "Fire", "Ice", "Wind", "Blast", "Earth", "Dark", "Light", NULL, "Dazzle", "Snooze",
+    "Whack", "Drain Magic", "Fuddle", "Fizzle", "Stun", "Poison", "Paralysis", "Blunt", "Sap", "Decelerate", "Spooky Aura", "Charm",
 };
 
 typedef struct { int id, n, hp[8], maxhp[8], mp, maxmp; } Group;
