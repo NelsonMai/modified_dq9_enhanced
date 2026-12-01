@@ -200,6 +200,25 @@ static void res_line(char* out, size_t cap, const char* label, const uint8_t* re
     }
 }
 
+/* Colours for a resistance value: weak red (brighter the weaker), resists light blue to
+ * purple (darker the stronger), immune gold, normal grey; fg the text and frame, bg the cell. */
+static void res_colors(int v, uint32_t* fg, uint32_t* bg) {
+    if (v > 150)      { *fg = 0xFF5A5A; *bg = 0x3A1218; }
+    else if (v > 100) { *fg = 0xFF9A88; *bg = 0x2E161C; }
+    else if (v == 0)  { *fg = 0xF8D860; *bg = 0x2E2A10; }
+    else if (v <= 25) { *fg = 0xC2A8FF; *bg = 0x241A50; }
+    else if (v <= 50) { *fg = 0x78B8FF; *bg = 0x14305A; }
+    else if (v < 100) { *fg = 0xA8DCFF; *bg = 0x162C40; }
+    else              { *fg = 0x7A84A8; *bg = 0x161D36; }
+}
+/* "−50%", "+25%", "immune", or "·" (as usual); pct: with the % sign. */
+static void res_value(int v, char* out, size_t cap, int pct) {
+    if (v == 0) snprintf(out, cap, pct ? "immune" : "imm.");
+    else if (v > 100) snprintf(out, cap, pct ? "+%d%%" : "+%d", v - 100);
+    else if (v < 100) snprintf(out, cap, pct ? "\xe2\x88\x92%d%%" : "\xe2\x88\x92%d", 100 - v);
+    else snprintf(out, cap, "\xc2\xb7");
+}
+
 /* ---------------------------------------------------------------- the panel */
 static uint32_t* g_rgb; static uint8_t* g_a; static uint8_t* g_out;
 static int g_cap, LW, LH, g_rect[4], g_shown;
@@ -244,23 +263,24 @@ const uint8_t* enemy_info_draw(int ww, int wh, int* rect) {
     }
     if (g_shown && !strcmp(sig, g_sig)) { memcpy(rect, g_rect, sizeof g_rect); return NULL; }
 
-    float px = wh * 0.022f; if (px < 13) px = 13; if (px > 26) px = 26;
-    float sp = px * 0.85f;                                      /* the smaller lines */
-    int m = (int)(px * 0.8f), pad = (int)(px * 0.6f), lh = (int)(px * 1.3f);
-    int pw = (int)(px * 22); if (pw > ww * 2 / 5) pw = ww * 2 / 5; if (pw < 240) pw = 240;
+    float px = wh * 0.026f; if (px < 15) px = 15; if (px > 30) px = 30;
+    float sp = px * 0.82f, cp = px * 0.72f;                    /* the smaller lines, the element cells */
+    int m = (int)(px * 0.8f), pad = (int)(px * 0.6f);
+    int pw = (int)(px * 21); if (pw > ww * 2 / 5) pw = ww * 2 / 5; if (pw < 260) pw = 260;
     int maxh = wh - 2 * m; if (maxh < 100) maxh = 100;
     if (!grow(pw, maxh)) return NULL;
-    const uint32_t BG = 0x0E1428, EDGE = 0x5A6CA8, WHITE = 0xFFFFFF, GREY = 0x9AA3BE, WEAK = 0xFF8C7A, RESIST = 0x8CC8FF, IMMUNE = 0xF8D860;
-    fill(0, 0, pw, maxh, BG, 205);
+    const uint32_t BG = 0x0E1428, EDGE = 0x5A6CA8, WHITE = 0xFFFFFF, GREY = 0x9AA3BE, SOFT = 0xC8CEE0;
+    fill(0, 0, pw, maxh, BG, 210);
     int y = pad, tw = pw - 2 * pad;
-    for (int k = 0; k < ng && y < maxh - lh; k++) {
+    y = line(pad, y, tw, cp, GREY, "\xe2\x88\x92 resists   + weak   (how much less or more it takes)");
+    for (int k = 0; k < ng && y < maxh - (int)(px * 2); k++) {
         const Mon* mo = gr[k].id < MAX_ID ? &g_mon[gr[k].id] : NULL;
         int d = defeats(gr[k].id);
         int know_hp = d >= g_need_hp, know_el = d >= g_need_el, know_st = d >= g_need_st;
         int need = g_need_hp > g_need_el ? g_need_hp : g_need_el; if (g_need_st > need) need = g_need_st;
         char t[512];
-        if (k) { fill(pad, y, tw, 1, 0x34406A, 255); y += pad / 2; }
-        snprintf(t, sizeof t, gr[k].n > 1 ? "%s x%d" : "%s", mo && mo->name[0] ? mo->name : "?", gr[k].n);
+        y += pad / 2; fill(pad, y, tw, 1, 0x34406A, 255); y += pad / 2;
+        snprintf(t, sizeof t, gr[k].n > 1 ? "%s  \xc3\x97%d" : "%s", mo && mo->name[0] ? mo->name : "?", gr[k].n);
         y = line(pad, y, tw, px, WHITE, t);
         if (!mo || !mo->have) { y = line(pad, y, tw, sp, GREY, "(not in the ROM's monster data)"); continue; }
         if (!know_hp && !know_el && !know_st) {
@@ -271,28 +291,58 @@ const uint8_t* enemy_info_draw(int ww, int wh, int* rect) {
             size_t o = 0; t[0] = 0;
             for (int j = 0; j < gr[k].n; j++)
                 o += (size_t)snprintf(t + o, sizeof t - o, "%s%s%d/%d", j ? "   " : "HP ", gr[k].n > 1 ? (char[]){ (char)('A' + j), ' ', 0 } : "", gr[k].hp[j], gr[k].maxhp[j]);
-            if (gr[k].maxmp) snprintf(t + o, sizeof t - o, "   MP %d/%d", gr[k].mp, gr[k].maxmp);
-            y = line(pad, y, tw, sp, WHITE, t);
+            if (gr[k].maxmp) snprintf(t + o, sizeof t - o, "     MP %d/%d", gr[k].mp, gr[k].maxmp);
+            y = line(pad, y, tw, sp, SOFT, t);
         }
-        if (know_el) {
-            const uint8_t* r = mo->res; int any = 0;
-            res_line(t, sizeof t, "Weak ", r, 0, 6, 0); if (t[0]) { y = line(pad, y, tw, sp, WEAK, t); any = 1; }
-            res_line(t, sizeof t, "Resists ", r, 0, 6, 1); if (t[0]) { y = line(pad, y, tw, sp, RESIST, t); any = 1; }
-            res_line(t, sizeof t, "Immune: ", r, 0, 6, 2); if (t[0]) { y = line(pad, y, tw, sp, IMMUNE, t); any = 1; }
-            if (!any) y = line(pad, y, tw, sp, GREY, "Elements: no weakness or resistance");
+        if (know_el) {                                          /* the elements: 7 cells in a fixed order */
+            int gap = (int)(px * 0.2f); if (gap < 2) gap = 2;
+            int cw = (tw - 6 * gap) / 7, ch = (int)(cp * 2.5f);
+            y += pad / 3;
+            for (int e = 0; e < 7; e++) {
+                int v = mo->res[e], x = pad + e * (cw + gap);
+                uint32_t fg, bg; res_colors(v, &fg, &bg);
+                fill(x, y, cw, ch, bg, 235);
+                fill(x, y, cw, 1, fg, 160); fill(x, y + ch - 1, cw, 1, fg, 160); fill(x, y, 1, ch, fg, 160); fill(x + cw - 1, y, 1, ch, fg, 160);
+                char nm[16]; snprintf(nm, sizeof nm, "%s", RES_NAME[e]);
+                while (strlen(nm) > 2 && text_width(cp, nm) > cw - 4) nm[strlen(nm) - 1] = 0;   /* too narrow: shortened */
+                text_draw(g_rgb, LW, LH, x + (cw - text_width(cp, nm)) / 2, y + (int)(cp * 0.15f), cp, fg, nm);
+                char vt[16]; res_value(v, vt, sizeof vt, 0);
+                text_draw(g_rgb, LW, LH, x + (cw - text_width(cp, vt)) / 2, y + (int)(cp * 1.25f), cp, fg, vt);
+            }
+            y += ch + pad / 2;
         }
-        if (know_st) {
-            const uint8_t* r = mo->res; int any = 0;
-            res_line(t, sizeof t, "Status, vulnerable ", r, 7, N_RES - 1, 0); if (t[0]) { y = line(pad, y, tw, sp, WEAK, t); any = 1; }
-            res_line(t, sizeof t, "Status, resists ", r, 7, N_RES - 1, 1); if (t[0]) { y = line(pad, y, tw, sp, RESIST, t); any = 1; }
-            res_line(t, sizeof t, "Status, immune: ", r, 7, N_RES - 1, 2); if (t[0]) { y = line(pad, y, tw, sp, IMMUNE, t); any = 1; }
+        if (know_st) {                                          /* the status effects: a row per strength */
+            int done[N_RES] = { 0 }, any = 0, lw = text_width(sp, "immune") + pad;
+            for (;;) {
+                int best = -1;
+                for (int e = 7; e < N_RES; e++) {
+                    if (!RES_NAME[e] || done[e] || mo->res[e] == 100) continue;
+                    int v = mo->res[e], b = best < 0 ? 0 : mo->res[best];
+                    /* immune first, then the strongest resistance, then the weaknesses (strongest first) */
+                    int rank = v == 0 ? 0 : v < 100 ? 1 + v : 1000 - v, brank = best < 0 ? 99999 : (b == 0 ? 0 : b < 100 ? 1 + b : 1000 - b);
+                    if (rank < brank) best = e;
+                }
+                if (best < 0) break;
+                int v = mo->res[best];
+                size_t o = 0; t[0] = 0;
+                for (int e = 7; e < N_RES; e++) {
+                    if (!RES_NAME[e] || done[e] || mo->res[e] != v) continue;
+                    done[e] = 1;
+                    o += (size_t)snprintf(t + o, sizeof t - o, "%s%s", o ? ", " : "", RES_NAME[e]);
+                    if (o >= sizeof t - 32) break;
+                }
+                uint32_t fg, bg; res_colors(v, &fg, &bg); (void)bg;
+                char vt[16]; res_value(v, vt, sizeof vt, 1);
+                text_draw(g_rgb, LW, LH, pad, y, sp, fg, vt);
+                y = line(pad + lw, y, tw - lw, sp, WHITE, t);
+                any = 1;
+            }
             if (!any) y = line(pad, y, tw, sp, GREY, "Status effects: no resistance");
         }
         if (d < need) {
             snprintf(t, sizeof t, "Defeated %d of %d times: more to learn", d, need);
-            y = line(pad, y, tw, sp, GREY, t);
+            y = line(pad, y, tw, cp, GREY, t);
         }
-        (void)lh;
     }
     int ph = y + pad; if (ph > maxh) ph = maxh;
     /* the frame, then the layer cut to its height (rows are LW wide, so the first ph rows are it) */
