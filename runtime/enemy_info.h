@@ -1,14 +1,17 @@
 /* Enemy info (Mods > Enemy info in battles): the enemies' HP and MP, weaknesses
- * and resistances in a panel during battles (while Examine is open), learned by defeating them. */
+ * and resistances in a panel during battles (while Examine is open), learned by trying
+ * elements and status effects on them (or by defeating them). */
 #pragma once
 #include <stdint.h>
 
 void enemy_info_set(int on);                /* shown at all (Mods > Enemy info in battles) */
-/* enemy_info.ini: how many defeats show the HP and MP, the elements, the status effects,
- * and whether it shows only while Examine is open; written with the defaults if missing. */
+/* enemy_info.ini: how the panel learns (by trying or by defeats, and how many), and whether
+ * it shows only while Examine is open; written with the defaults if missing. Also reads
+ * enemy_info_learned.txt (what was tried on each monster) from the same folder. */
 void enemy_info_load(const char* path);
 /* Its layer for a window ww x wh: RGBA rows top-down, or NULL if unchanged; rect gets
  * where it goes (x, y, w, h in window pixels; w 0: not shown). */
 const uint8_t* enemy_info_draw(int ww, int wh, int* rect);
 void enemy_info_layer_size(int* w, int* h);
+void enemy_info_save(void);               /* writes enemy_info_learned.txt now if something changed */
 void enemy_info_log(void);                  /* tests: DQIX_ENEMYINFO=1 prints it once a second */

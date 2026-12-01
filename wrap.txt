@@ -62,3 +62,10 @@ ov024 021e6a90 damage
 ov000 02165490 battle_setup
 # func_ov024_021da670: self-targeted actions, the monsters' Flee among them.
 ov024 021da670 self_action
+
+# Enemy info (enemy_info.c): func_ov000_02156b38(battle, r1 combatant, r2 type)
+# answers how much of an element (type 1-8) or a status effect (9-22) the
+# combatant takes, for every resistance check of the battle code. Watched:
+# a check on a monster while an action is carried out (the return address in
+# func_ov024_021e6a90 or func_ov000_02156648) teaches the panel that resistance.
+ov000 02156b38 res_factor

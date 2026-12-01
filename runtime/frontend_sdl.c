@@ -1215,6 +1215,7 @@ void frontend_init(int argc, char** argv) {
         if (g_fullscreen) { menu_show(0); SDL_SetWindowFullscreen(g_win, SDL_WINDOW_FULLSCREEN_DESKTOP); }
         second_window_sync();
         atexit(settings_save);
+        atexit(enemy_info_save);                                   /* what was tried on each monster (enemy_info_learned.txt) */
         session_lobby_hook = lobby_hook;
         air_idle_hook = idle_pump;
     }
