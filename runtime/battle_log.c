@@ -1,10 +1,10 @@
-/* Battle log (Mods > Battle log): every line the game shows in a battle
- * ("Riastea casts Crack!", "Does 126 points of damage to the gramarye
- * gruffon.", ...) kept in order: the last lines of the battle in a panel in
- * the top right corner (the enemy info panel takes its place while Examine is
- * open), and every battle written to battle_log.txt next to the game, with the
- * date and time. battle_log.ini sets how many lines the panel shows and
- * whether the file is written.
+/* Battle log (Mods > Battle log, off by default): every line the game shows in
+ * the current battle ("Riastea casts Crack!", "Does 126 points of damage to
+ * the gramarye gruffon.", ...) in order, the last ones in a panel in the top
+ * right corner (the enemy info panel takes its place while Examine is open);
+ * it starts empty with each battle. battle_log.ini sets how many lines the
+ * panel shows, and file = 1 also writes every battle to battle_log.txt next
+ * to the game, with the date and time.
  *
  * The lines are the game's own, read as it shows them (nothing about the game
  * is kept in this project): the text system's message object, the word at
@@ -31,7 +31,7 @@ uint64_t overlays_loaded_mask(void);          /* dispatch.c: bit n = overlay n i
 #define MSG_MAX 600
 
 static int g_on = 1;
-static int g_lines = 10, g_file = 1;          /* battle_log.ini */
+static int g_lines = 10, g_file = 0;          /* battle_log.ini */
 static char g_file_path[1024] = "battle_log.txt";
 
 void battle_log_set(int on) { g_on = on; }
@@ -41,7 +41,7 @@ static const char* const INI_TEXT =
     "# DQIX battle log (Mods > Battle log): the lines the game shows in battles, in order.\n"
     "# How many of the last lines the panel in the top right corner shows (0: no panel)\n"
     "lines = %d\n"
-    "# Write every battle to battle_log.txt (next to the game), with the date and time: 1 or 0\n"
+    "# Also write every battle to battle_log.txt (next to the game), with the date and time: 1 or 0 (0: only the current battle, in the panel)\n"
     "file = %d\n";
 
 void battle_log_load(const char* path) {
