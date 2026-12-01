@@ -139,6 +139,68 @@ static int g_mon_lang = -1;
 static uint32_t rd32(const uint8_t* p) { return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24; }
 static uint32_t rd16(const uint8_t* p) { return (uint32_t)p[0] | (uint32_t)p[1] << 8; }
 
+/* The game's own words (load_words): the status effects' names (by resistance byte), the families, HP and MP. */
+static char g_st[N_RES][48], g_fam[13][48], g_hpw[16] = "?", g_mpw[16] = "?";
+
+/* One of the game's text tables (str_*.nat, strstd_*.nat): a word (bits 0-11 the number of entries),
+ * then (number, offset) word pairs, then the texts; entry `id` decoded into out ("" if not there). */
+static void nat_text(const uint8_t* d, uint32_t len, uint32_t id, char* out, size_t cap) {
+    out[0] = 0;
+    if (!d || len < 4) return;
+    uint32_t n = rd32(d) & 0xFFF, base = 4 + 8 * n;
+    for (uint32_t i = 0; i < n && 12 + 8 * i <= len; i++) {
+        if (rd32(d + 4 + 8 * i) != id) continue;
+        uint32_t a = base + rd32(d + 8 + 8 * i);
+        if (a < len && memchr(d + a, 0, len - a)) decode_name((const char*)d + a, out, cap);
+        return;
+    }
+}
+
+/* The game's own words the panel uses, from the ROM in the game's language (code: en, fr, ...):
+ *   the families: data/bin/menu/str_sml.gp2, str_sml_<lang>.nat, entries 0-12 (the Defeated
+ *     Monster List's "Slime Family" ...; 13 is its ???);
+ *   HP and MP: data/bin/strstd.gp2, strstd_<lang>.nat, entries 201 and 202;
+ *   the status effects with a spell or skill of their own: that action's name, data/prm/actdt_a.gp2
+ *     and actdt_b.gp2, actdt_<a|b>_<lang>.nat (0x3C bytes an action: +0 its name's offset in the
+ *     texts after the records, +4 bits 0-11 its number). See dq9_rom_modding docs/formats/actions.md. */
+static void load_words(const char* code) {
+    static const int ACTION[N_RES] = { [8] = 59, [9] = 53, [10] = 24, [11] = 469, [12] = 51, [13] = 58,
+                                       [17] = 50, [18] = 43, [19] = 47, [20] = 155 };
+    char file[40]; uint32_t glen, len;
+    memset(g_st, 0, sizeof g_st); memset(g_fam, 0, sizeof g_fam);
+    snprintf(g_hpw, sizeof g_hpw, "?"); snprintf(g_mpw, sizeof g_mpw, "?");
+    const uint8_t* g = rom_file("data/bin/menu/str_sml.gp2", &glen);
+    snprintf(file, sizeof file, "str_sml_%s.nat", code);
+    uint8_t* d = g ? gpc_file(g, glen, file, &len) : NULL;
+    for (int f = 0; d && f < 13; f++) nat_text(d, len, (uint32_t)f, g_fam[f], sizeof g_fam[f]);
+    free(d);
+    g = rom_file("data/bin/strstd.gp2", &glen);
+    snprintf(file, sizeof file, "strstd_%s.nat", code);
+    d = g ? gpc_file(g, glen, file, &len) : NULL;
+    if (d) { nat_text(d, len, 201, g_hpw, sizeof g_hpw); nat_text(d, len, 202, g_mpw, sizeof g_mpw); }
+    if (!g_hpw[0]) snprintf(g_hpw, sizeof g_hpw, "?");
+    if (!g_mpw[0]) snprintf(g_mpw, sizeof g_mpw, "?");
+    free(d);
+    for (int part = 0; part < 2; part++) {
+        char gp[32]; snprintf(gp, sizeof gp, "data/prm/actdt_%c.gp2", 'a' + part);
+        g = rom_file(gp, &glen);
+        snprintf(file, sizeof file, "actdt_%c_%s.nat", 'a' + part, code);
+        d = g ? gpc_file(g, glen, file, &len) : NULL;
+        if (!d || len < 4) { free(d); continue; }
+        uint32_t n = rd32(d) & 0xFFF, base = 4 + 0x3C * n;
+        for (uint32_t i = 0; i < n && 4 + 0x3C * (i + 1) <= len; i++) {
+            const uint8_t* r = d + 4 + 0x3C * i;
+            int num = (int)(rd32(r + 4) & 0xFFF);
+            for (int e = 8; e < N_RES; e++) {
+                if (ACTION[e] != num || g_st[e][0]) continue;
+                uint32_t a = base + rd32(r);
+                if (a < len && memchr(d + a, 0, len - a)) decode_name((const char*)d + a, g_st[e], sizeof g_st[e]);
+            }
+        }
+        free(d);
+    }
+}
+
 static void load(int language) {
     static const char* const CODE[] = { "en", "en", "fr", "de", "it", "es" };
     if (language < 1 || language > 5) language = 1;
@@ -175,6 +237,7 @@ static void load(int language) {
         }
     }
     free(d);
+    load_words(CODE[language]);
 }
 
 
@@ -183,62 +246,62 @@ static void load(int language) {
  * and the spells' names, see dq9_rom_modding data/battle_terms.csv); Stun has no spell of its own,
  * so its words are a choice; the rest of the panel's lines are this project's. */
 typedef struct {
-    const char* cell[7];                        /* the element cells (short) */
-    const char* st[N_RES];                      /* the status effects (7..21) */
-    const char *hp, *mp, *legend, *immune, *imm, *none, *unknown, *defeated, *notyet1, *notyet;
+    const char* cell[7];                        /* the elements (short): plain words, the game has no names for them */
+    const char* plain[4];                       /* Stun, Poison, Paralysis, Charm: plain words (no spell of their own) */
+    const char *legend, *immune, *imm, *none, *unknown, *defeated, *notyet1, *notyet;
     const char* count;                          /* the defeats, in each monster's top right corner */
-    const char *untried, *untried_all, *hp_need; /* unlock = use: status effects not tried yet; HP/MP still to learn */
-    const char* fam[14];                        /* the families, as the Defeated Monster List names them; 13 (???): unknown */
+    const char *untried, *untried_all, *hp_need; /* unlock = use: status effects not tried yet; HP/MP still to learn ("%s/%s": HP, MP) */
+    const char* unknown_family;                 /* the family the game calls ??? (every boss) */
 } Words;
 static const Words W_EN = {
     { "Fire", "Ice", "Wind", "Blast", "Earth", "Dark", "Light" },
-    { [7] = NULL, "Dazzle", "Snooze", "Whack", "Drain Magic", "Fuddle", "Fizzle", "Stun", "Poison", "Paralysis", "Blunt", "Sap", "Decelerate", "Spooky Aura", "Charm" },
-    "HP", "MP", "\xc3\x97 what it takes: \xc3\x97" "1 as usual, \xc3\x97" "0.5 half, \xc3\x97" "2 double, \xc3\x97" "0 immune", "immune", "imm.",
+    { "Stun", "Poison", "Paralysis", "Charm" },
+    "\xc3\x97 what it takes: \xc3\x97" "1 as usual, \xc3\x97" "0.5 half, \xc3\x97" "2 double, \xc3\x97" "0 immune", "immune", "imm.",
     "Status effects: no resistance", "Status effects: ?", "Defeated %d of %d times: more to learn",
     "Not defeated yet: defeat it once to learn about it", "Not defeated yet: defeat it %d times to learn about it",
     "defeated %d",
-    "Not tried yet: %s", "Status effects: not tried on it yet", "HP/MP: defeated %d of %d times",
-    { "Slime", "Beast", "Dragon", "Bug", "Bird", "Plant", "Material", "Machine", "Zombie", "Demon", "Elemental", "Humanoid", "Aquatic", "Unknown" },
+    "Not tried yet: %s", "Status effects: not tried on it yet", "%s/%s: defeated %d of %d times",
+    "Unknown",
 };
 static const Words W_DE = {
     { "Feuer", "Eis", "Wind", "Explos.", "Erde", "Dunkel", "Licht" },
-    { [7] = NULL, "Fata Morgana", "G\xc3\xa4hn", "Wupp", "Magieentzug", "Wirrwarr", "\xc3\x84tsch", "Bet\xc3\xa4ubung", "Gift", "L\xc3\xa4hmung", "Flau", "Schw\xc3\xa4" "chung", "Verlangsamung", "Unheimliche Aura", "Charme" },
-    "LP", "MP", "\xc3\x97 was es abbekommt: \xc3\x97" "1 normal, \xc3\x97" "0.5 halb, \xc3\x97" "2 doppelt, \xc3\x97" "0 immun", "immun", "imm.",
+    { "Bet\xc3\xa4ubung", "Gift", "L\xc3\xa4hmung", "Charme" },
+    "\xc3\x97 was es abbekommt: \xc3\x97" "1 normal, \xc3\x97" "0.5 halb, \xc3\x97" "2 doppelt, \xc3\x97" "0 immun", "immun", "imm.",
     "Statuseffekte: kein Widerstand", "Statuseffekte: ?", "%d von %d Mal besiegt: es gibt noch mehr zu erfahren",
     "Noch nicht besiegt: einmal besiegen, um mehr zu erfahren", "Noch nicht besiegt: %d-mal besiegen, um mehr zu erfahren",
     "%d\xc3\x97 besiegt",
-    "Noch nicht ausprobiert: %s", "Statuseffekte: noch nicht ausprobiert", "LP/MP: %d von %d Mal besiegt",
-    { "Schleime", "Bestien", "Drachen", "K\xc3\xa4" "fer", "V\xc3\xb6" "gel", "Pflanzen", "Materialwesen", "Maschinen", "Zombies", "D\xc3\xa4" "monen", "Elementare", "Humanoide", "Wasserwesen", "Unbekannt" },
+    "Noch nicht ausprobiert: %s", "Statuseffekte: noch nicht ausprobiert", "%s/%s: %d von %d Mal besiegt",
+    "Unbekannt",
 };
 static const Words W_FR = {
     { "Feu", "Glace", "Vent", "Explos.", "Terre", "T\xc3\xa9n\xc3\xa8" "b.", "Lumi\xc3\xa8re" },
-    { [7] = NULL, "Illusion", "Torpeur", "Kill", "Aspirmagie", "Confusion", "Antimagie", "\xc3\x89tourdissement", "Poison", "Paralysie", "Ramollo", "Alt\xc3\xa9ration", "D\xc3\xa9" "c\xc3\xa9l\xc3\xa9ro", "Aura de peur", "Charme" },
-    "PV", "PM", "\xc3\x97 ce qu'il subit : \xc3\x97" "1 normal, \xc3\x97" "0.5 moiti\xc3\xa9, \xc3\x97" "2 double, \xc3\x97" "0 immunis\xc3\xa9", "immunis\xc3\xa9", "imm.",
+    { "\xc3\x89tourdissement", "Poison", "Paralysie", "Charme" },
+    "\xc3\x97 ce qu'il subit : \xc3\x97" "1 normal, \xc3\x97" "0.5 moiti\xc3\xa9, \xc3\x97" "2 double, \xc3\x97" "0 immunis\xc3\xa9", "immunis\xc3\xa9", "imm.",
     "Alt\xc3\xa9rations : aucune r\xc3\xa9sistance", "Alt\xc3\xa9rations : ?", "Vaincu %d fois sur %d : il reste \xc3\xa0 apprendre",
     "Jamais vaincu : battez-le une fois pour en savoir plus", "Jamais vaincu : battez-le %d fois pour en savoir plus",
     "vaincu %d fois",
-    "Pas encore essay\xc3\xa9" "s : %s", "Alt\xc3\xa9rations : pas encore essay\xc3\xa9" "es", "PV/PM : vaincu %d fois sur %d",
-    { "Gluants", "B\xc3\xaa" "tes", "Dragons", "Bestioles", "Oiseaux", "Plantes", "Mati\xc3\xa8" "res", "Machines", "Zombies", "D\xc3\xa9" "mons", "\xc3\x89" "l\xc3\xa9" "mentaires", "Humano\xc3\xaf" "des", "Aquatiques", "Inconnu" },
+    "Pas encore essay\xc3\xa9" "s : %s", "Alt\xc3\xa9rations : pas encore essay\xc3\xa9" "es", "%s/%s : vaincu %d fois sur %d",
+    "Inconnu",
 };
 static const Words W_ES = {
     { "Fuego", "Hielo", "Viento", "Explos.", "Tierra", "Oscur.", "Luz" },
-    { [7] = NULL, "Enga\xc3\xb1o ilusorio", "Sue\xc3\xb1o", "Muerte", "Absorci\xc3\xb3n de magia", "Confusi\xc3\xb3n", "Negaci\xc3\xb3n m\xc3\xa1gica", "Aturdimiento", "Veneno", "Par\xc3\xa1lisis", "Alicaimiento", "Debilitaci\xc3\xb3n", "Decelerar", "Aura espeluznante", "Encanto" },
-    "PV", "PM", "\xc3\x97 lo que recibe: \xc3\x97" "1 normal, \xc3\x97" "0.5 la mitad, \xc3\x97" "2 el doble, \xc3\x97" "0 inmune", "inmune", "inm.",
+    { "Aturdimiento", "Veneno", "Par\xc3\xa1lisis", "Encanto" },
+    "\xc3\x97 lo que recibe: \xc3\x97" "1 normal, \xc3\x97" "0.5 la mitad, \xc3\x97" "2 el doble, \xc3\x97" "0 inmune", "inmune", "inm.",
     "Estados: sin resistencia", "Estados: ?", "Derrotado %d de %d veces: a\xc3\xban queda por saber",
     "A\xc3\xban no derrotado: derr\xc3\xb3talo una vez para saber m\xc3\xa1s", "A\xc3\xban no derrotado: derr\xc3\xb3talo %d veces para saber m\xc3\xa1s",
     "derrotado %d veces",
-    "A\xc3\xban sin probar: %s", "Estados: a\xc3\xban sin probar", "PV/PM: derrotado %d de %d veces",
-    { "Limos", "Bestias", "Dragones", "Insectos", "Aves", "Plantas", "Material", "M\xc3\xa1" "quinas", "Zombis", "Demonios", "Elemental", "Humanoides", "Acu\xc3\xa1" "ticos", "Desconocido" },
+    "A\xc3\xban sin probar: %s", "Estados: a\xc3\xban sin probar", "%s/%s: derrotado %d de %d veces",
+    "Desconocido",
 };
 static const Words W_IT = {
     { "Fuoco", "Ghiaccio", "Vento", "Esplos.", "Terra", "Oscur.", "Luce" },
-    { [7] = NULL, "Illusyo", "Ninnananna", "Morte istantanea", "Rubamagia", "Caos", "Contromagia", "Stordimento", "Veleno", "Paralisi", "Calattacco", "Debilis", "Velocimeno", "Aura mostruosa", "Charme" },
-    "PV", "PM", "\xc3\x97 quanto subisce: \xc3\x97" "1 normale, \xc3\x97" "0.5 met\xc3\xa0, \xc3\x97" "2 doppio, \xc3\x97" "0 immune", "immune", "imm.",
+    { "Stordimento", "Veleno", "Paralisi", "Charme" },
+    "\xc3\x97 quanto subisce: \xc3\x97" "1 normale, \xc3\x97" "0.5 met\xc3\xa0, \xc3\x97" "2 doppio, \xc3\x97" "0 immune", "immune", "imm.",
     "Stati: nessuna resistenza", "Stati: ?", "Sconfitto %d volte su %d: c'\xc3\xa8 altro da scoprire",
     "Mai sconfitto: sconfiggilo una volta per saperne di pi\xc3\xb9", "Mai sconfitto: sconfiggilo %d volte per saperne di pi\xc3\xb9",
     "sconfitto %d volte",
-    "Non ancora provati: %s", "Stati: non ancora provati", "PV/PM: sconfitto %d volte su %d",
-    { "Slime", "Belve", "Draghi", "Insetti", "Volatili", "Piante", "Materiali", "Macchine", "Non-morti", "Demoni", "Elementi", "Umanoidi", "Acquatici", "Sconosciuto" },
+    "Non ancora provati: %s", "Stati: non ancora provati", "%s/%s: sconfitto %d volte su %d",
+    "Sconosciuto",
 };
 /* g_mon_lang: 1 English, 2 French, 3 German, 4 Italian, 5 Spanish (the game's own numbers) */
 static const Words* words(void) {
@@ -246,10 +309,17 @@ static const Words* words(void) {
 }
 
 /* ---------------------------------------------------------------- the battle */
-static const char* const RES_NAME[N_RES] = {
-    "Fire", "Ice", "Wind", "Blast", "Earth", "Dark", "Light", NULL, "Dazzle", "Snooze",
-    "Whack", "Drain Magic", "Fuddle", "Fizzle", "Stun", "Poison", "Paralysis", "Blunt", "Sap", "Decelerate", "Spooky Aura", "Charm",
-};
+/* The 22 resistances' names in the game's language: the elements and the four status effects with
+ * no spell of their own in plain words (words()), the others the names of the game's own spells and
+ * skills for them, read from the ROM (load()); byte 7 (non-elemental, always 100) has none. */
+static const char* res_name(int e) {
+    const Words* L = words();
+    if (e < 0 || e >= N_RES || e == 7) return NULL;
+    if (e < 7) return L->cell[e];
+    switch (e) { case 14: return L->plain[0]; case 15: return L->plain[1]; case 16: return L->plain[2]; case 21: return L->plain[3]; }
+    return g_st[e][0] ? g_st[e] : "?";
+}
+#define RES_NAME(e) res_name(e)
 
 typedef struct { int id, n, hp[8], maxhp[8], mp, maxmp; } Group;
 
@@ -374,7 +444,7 @@ static void res_line(char* out, size_t cap, const char* label, const uint8_t* re
     for (;;) {
         int best = -1;                                          /* the strongest value not listed yet */
         for (int k = from; k <= to; k++) {
-            if (!RES_NAME[k] || done[k]) continue;
+            if (!RES_NAME(k) || done[k]) continue;
             int v = res[k];
             int fits = kind == 0 ? v > 100 : kind == 1 ? (v < 100 && v > 0) : v == 0;
             if (!fits) { done[k] = 1; continue; }
@@ -389,9 +459,9 @@ static void res_line(char* out, size_t cap, const char* label, const uint8_t* re
         o += (size_t)w;
         int first = 1;
         for (int k = from; k <= to; k++) {
-            if (!RES_NAME[k] || done[k] || res[k] != v) continue;
+            if (!RES_NAME(k) || done[k] || res[k] != v) continue;
             done[k] = 1;
-            w = snprintf(out + o, cap - o, "%s%s", first ? "" : ", ", RES_NAME[k]);
+            w = snprintf(out + o, cap - o, "%s%s", first ? "" : ", ", RES_NAME(k));
             if (w < 0 || (size_t)w >= cap - o) return;
             o += (size_t)w; first = 0;
         }
@@ -489,7 +559,7 @@ const uint8_t* enemy_info_draw(int ww, int wh, int* rect) {
         int known[N_RES], n_known_st = 0, n_st = 0;
         for (int e = 0; e < N_RES; e++) {
             known[e] = g_use ? tried(gr[k].id, e + 1) >= (e < 8 ? g_use_el : g_use_st) : (e < 7 ? know_el : know_st);
-            if (e >= 8 && RES_NAME[e]) { n_st++; n_known_st += known[e]; }
+            if (e >= 8 && RES_NAME(e)) { n_st++; n_known_st += known[e]; }
         }
         if (g_use) need = g_need_hp;
         char t[512];
@@ -499,7 +569,7 @@ const uint8_t* enemy_info_draw(int ww, int wh, int* rect) {
             int cw = text_width(cp, c);
             text_draw(g_rgb, LW, LH, pad + tw - cw, y + (int)(px - cp) / 2, cp, GREY, c);
             snprintf(t, sizeof t, gr[k].n > 1 ? "%s  \xc3\x97%d" : "%s", mo && mo->name[0] ? mo->name : "?", gr[k].n);
-            const char* fam = mo && mo->have && mo->fam < 14 ? L->fam[mo->fam] : NULL;   /* the family: always shown */
+            const char* fam = !mo || !mo->have ? NULL : mo->fam == 13 ? L->unknown_family : mo->fam < 13 && g_fam[mo->fam][0] ? g_fam[mo->fam] : NULL;   /* the family: always shown */
             int nw = text_width(px, t), fw = fam ? text_width(cp, fam) : 0, room = tw - cw - pad, gap = (int)(px * 0.5f);
             if (fam && nw + gap + fw <= room) {                 /* after the name, smaller and grey */
                 text_draw(g_rgb, LW, LH, pad, y, px, WHITE, t);
@@ -514,14 +584,14 @@ const uint8_t* enemy_info_draw(int ww, int wh, int* rect) {
         if (know_hp) {
             size_t o = 0; t[0] = 0;
             for (int j = 0; j < gr[k].n; j++)
-                o += (size_t)snprintf(t + o, sizeof t - o, "%s%s%s%d/%d", j ? "   " : L->hp, j ? "" : " ", gr[k].n > 1 ? (char[]){ (char)('A' + j), ' ', 0 } : "", gr[k].hp[j], gr[k].maxhp[j]);
-            if (gr[k].maxmp) snprintf(t + o, sizeof t - o, "     %s %d/%d", L->mp, gr[k].mp, gr[k].maxmp);
+                o += (size_t)snprintf(t + o, sizeof t - o, "%s%s%s%d/%d", j ? "   " : g_hpw, j ? "" : " ", gr[k].n > 1 ? (char[]){ (char)('A' + j), ' ', 0 } : "", gr[k].hp[j], gr[k].maxhp[j]);
+            if (gr[k].maxmp) snprintf(t + o, sizeof t - o, "     %s %d/%d", g_mpw, gr[k].mp, gr[k].maxmp);
             y = line(pad, y, tw, sp, SOFT, t);
         } else {                                                /* not learned yet: the same line with ? */
             size_t o = 0; t[0] = 0;
             for (int j = 0; j < gr[k].n; j++)
-                o += (size_t)snprintf(t + o, sizeof t - o, "%s%s%s?/?", j ? "   " : L->hp, j ? "" : " ", gr[k].n > 1 ? (char[]){ (char)('A' + j), ' ', 0 } : "");
-            snprintf(t + o, sizeof t - o, "     %s ?/?", L->mp);
+                o += (size_t)snprintf(t + o, sizeof t - o, "%s%s%s?/?", j ? "   " : g_hpw, j ? "" : " ", gr[k].n > 1 ? (char[]){ (char)('A' + j), ' ', 0 } : "");
+            snprintf(t + o, sizeof t - o, "     %s ?/?", g_mpw);
             y = line(pad, y, tw, sp, GREY, t);
         }
         {                                          /* the elements: 7 cells in a fixed order */
@@ -548,7 +618,7 @@ const uint8_t* enemy_info_draw(int ww, int wh, int* rect) {
             for (;;) {
                 int best = -1;
                 for (int e = 7; e < N_RES; e++) {
-                    if (!RES_NAME[e] || done[e] || !known[e] || (mo->res[e] == 100 && !g_use)) continue;
+                    if (!RES_NAME(e) || done[e] || !known[e] || (mo->res[e] == 100 && !g_use)) continue;
                     int v = mo->res[e], b = best < 0 ? 0 : mo->res[best];
                     /* immune first, then the strongest resistance, then the weaknesses (strongest first) */
                     int rank = v == 0 ? 0 : v < 100 ? 1 + v : 1000 - v, brank = best < 0 ? 99999 : (b == 0 ? 0 : b < 100 ? 1 + b : 1000 - b);
@@ -558,9 +628,9 @@ const uint8_t* enemy_info_draw(int ww, int wh, int* rect) {
                 int v = mo->res[best];
                 size_t o = 0; t[0] = 0;
                 for (int e = 7; e < N_RES; e++) {
-                    if (!RES_NAME[e] || done[e] || !known[e] || mo->res[e] != v) continue;
+                    if (!RES_NAME(e) || done[e] || !known[e] || mo->res[e] != v) continue;
                     done[e] = 1;
-                    o += (size_t)snprintf(t + o, sizeof t - o, "%s%s", o ? ", " : "", L->st[e]);
+                    o += (size_t)snprintf(t + o, sizeof t - o, "%s%s", o ? ", " : "", RES_NAME(e));
                     if (o >= sizeof t - 32) break;
                 }
                 uint32_t fg, bg; res_colors(v, &fg, &bg); (void)bg;
@@ -575,7 +645,7 @@ const uint8_t* enemy_info_draw(int ww, int wh, int* rect) {
             int lw = text_width(sp, "\xc3\x97" "0.25") + pad;
             char names[400]; size_t o = 0; names[0] = 0;
             for (int e = 8; e < N_RES && o < sizeof names - 40; e++)
-                if (RES_NAME[e] && !known[e]) o += (size_t)snprintf(names + o, sizeof names - o, "%s%s", o ? ", " : "", L->st[e]);
+                if (RES_NAME(e) && !known[e]) o += (size_t)snprintf(names + o, sizeof names - o, "%s%s", o ? ", " : "", RES_NAME(e));
             snprintf(t, sizeof t, L->untried, names);
             text_draw(g_rgb, LW, LH, pad, y, sp, GREY, "?");
             y = line(pad + lw, y, tw - lw, sp, GREY, t);
@@ -585,7 +655,7 @@ const uint8_t* enemy_info_draw(int ww, int wh, int* rect) {
             y = line(pad + lw, y, tw - lw, sp, GREY, L->unknown);
         }
         if (g_use) {
-            if (d < need) { snprintf(t, sizeof t, L->hp_need, d, need); y = line(pad, y, tw, cp, GREY, t); }
+            if (d < need) { snprintf(t, sizeof t, L->hp_need, g_hpw, g_mpw, d, need); y = line(pad, y, tw, cp, GREY, t); }
         } else if (d < need) {
             if (d) snprintf(t, sizeof t, L->defeated, d, need);
             else if (need == 1) snprintf(t, sizeof t, "%s", L->notyet1);
@@ -629,6 +699,6 @@ void enemy_info_log(void) {
         res_line(sw, sizeof sw, "s-weak ", mo->res, 7, N_RES - 1, 0); res_line(sr, sizeof sr, "s-resists ", mo->res, 7, N_RES - 1, 1); res_line(si, sizeof si, "s-immune ", mo->res, 7, N_RES - 1, 2);
         char tr[N_TYPE + 1]; for (int t = 1; t < N_TYPE; t++) tr[t - 1] = tried(gr[k].id, t) ? (char)('0' + (tried(gr[k].id, t) > 9 ? 9 : tried(gr[k].id, t))) : '.'; tr[N_TYPE - 1] = 0;
         fprintf(stderr, "enemyinfo f%llu examine %d id %d \"%s\" (%s) x%d HP %d/%d defeated %d list %d tried %s | %s | %s | %s | %s | %s | %s\n", (unsigned long long)g_frame, examining(),
-                gr[k].id, mo->name, mo->fam < 14 ? W_EN.fam[mo->fam] : "?", gr[k].n, gr[k].hp[0], gr[k].maxhp[0], defeats(gr[k].id), mo->list, tr, w, r, i, sw, sr, si);
+                gr[k].id, mo->name, mo->fam == 13 ? "???" : mo->fam < 13 ? g_fam[mo->fam] : "?", gr[k].n, gr[k].hp[0], gr[k].maxhp[0], defeats(gr[k].id), mo->list, tr, w, r, i, sw, sr, si);
     }
 }
