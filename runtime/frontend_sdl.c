@@ -86,7 +86,7 @@ static int g_transmog = 1;                                        /* Mods: trans
 static int g_enemy_info = 1;                                      /* Mods: enemy info in battles (enemy_info.c, enemy_info.ini) */
 static int g_free_cam;                                            /* Presets: free camera (free_camera.c) */
 static int g_no_zoom;                                             /* Presets: the camera at its usual distance everywhere (free_camera.c) */
-static int g_battle_log = 1;                                      /* Mods: battle log (battle_log.c, battle_log.ini) */
+static int g_battle_log = 0;                                      /* Mods: battle log (battle_log.c, battle_log.ini) */
 static int g_hd_text = 0;                                            /* Enhanced: the game's letters redrawn at full resolution (text_hd.h) */
 static int g_res_auto = 0;                                        /* 3D resolution: as sharp as the screen shows it (else g_scale3d; a new install: 4x, v34.2) */
 static int g_small_opacity = 50;                                  /* widescreen: how solid the small screen over the field is (O), % */
@@ -871,7 +871,7 @@ static void settings_save(void) {
     fprintf(f, "free_camera_both_sides = %d\n", g_free_camera_both_sides);
     fprintf(f, "# Presets: the camera at its usual distance everywhere (no zoom-outs in special places; off while playing together): 0 or 1\n");
     fprintf(f, "camera_no_zoom = %d\n", g_no_zoom);
-    fprintf(f, "# Mods: battle log (the battle's lines in a panel and in battle_log.txt; more in battle_log.ini): 0 or 1\n");
+    fprintf(f, "# Mods: battle log (the current battle's lines in a panel; more in battle_log.ini): 0 or 1\n");
     fprintf(f, "battle_log = %d\n", g_battle_log);
     fprintf(f, "# Mods: a notice with each song's name as it starts (to find which file replaces it): 0 or 1\n");
     fprintf(f, "music_song_names = %d\n", g_mus_names);
@@ -3850,7 +3850,7 @@ static void do_action(int id) {
     case MI_BATTLELOG:
         g_battle_log = !g_battle_log;
         battle_log_load("battle_log.ini"); battle_log_set(g_battle_log);
-        notice(g_battle_log ? "Battle log on: the battle's lines in the top right corner and in battle_log.txt (battle_log.ini)" : "Battle log off");
+        notice(g_battle_log ? "Battle log on: the current battle's lines in the top right corner (battle_log.ini)" : "Battle log off");
         break;
     case MI_BLOGFILE: {
         FILE* f = fopen(battle_log_file(), "a");                 /* (made if there's none yet, so it opens) */
@@ -3901,9 +3901,9 @@ static void do_action(int id) {
             "your save files (enemy_info_learned.txt); the HP and MP after 10 defeats. enemy_info.ini (next to the game) sets how "
             "many tries and defeats it takes, unlock = defeats learns everything by defeats instead, and show = always keeps the "
             "panel up for the whole battle. \xc3\x97" "1 is as usual: \xc3\x97" "1.5 means it takes half as much again, \xc3\x97" "0.5 half, \xc3\x97" "0 nothing.\n\n"
-            "Battle log: the lines the game shows in a battle, in order: the last ones in a panel in the top right corner (the enemy "
-            "info takes its place while Examine is open), and every battle in battle_log.txt (next to the game) with the date and time. "
-            "battle_log.ini sets how many lines the panel shows (0: none) and whether the file is written.\n\n"
+            "Battle log: the lines the game shows in the current battle, in order, the last ones in a panel in the top right corner "
+            "(the enemy info takes its place while Examine is open). battle_log.ini sets how many lines the panel shows, and "
+            "file = 1 also keeps every battle in battle_log.txt (next to the game) with the date and time.\n\n"
             "Transmog: a character looks as if they wore other equipment, while what they really wear (and every number) stays the same. "
             "Choose the looks opens transmog.ini with each character you have met, a line per slot and what is worn there; "
             "replace \"worn\" with an item's number (Item numbers for transmog lists them all, from your game), "
