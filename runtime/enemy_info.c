@@ -1,9 +1,13 @@
 /* Enemy info (Mods > Enemy info in battles): a panel during battles with each
  * enemy's HP and MP, its weaknesses and resistances to the elements and to
  * status effects, while the battle's Examine message is open (or always, if
- * chosen). What it shows grows with how often that monster has been defeated
- * (the Defeated Monster List's count): enemy_info.ini sets how many defeats
- * show the HP and MP, the elements and the status effects.
+ * chosen). What it shows is learned (enemy_info.ini):
+ *   unlock = use: each element and status effect once it has been tried on
+ *     that monster (an attack, spell or skill of that element or effect, which
+ *     hit or was resisted), counted per monster and kept for all save files in
+ *     enemy_info_learned.txt; the HP and MP after 10 defeats.
+ *   unlock = defeats: everything by how often that monster has been defeated
+ *     (the Defeated Monster List's count).
  * Nothing about the monsters is kept in this project: everything comes from
  * the player's ROM and the game's memory.
  *
@@ -34,28 +38,50 @@
 #include "nds.h"
 #include "romfs.h"
 #include "text.h"
+#include "cpu.h"
 
 uint64_t overlays_loaded_mask(void);          /* dispatch.c: bit n = overlay n is in memory */
 
 static int g_on = 1;
-static int g_need_hp = 1, g_need_el = 1, g_need_st = 1, g_always;   /* enemy_info.ini */
+static int g_need_hp = 10, g_need_el = 1, g_need_st = 1, g_always;   /* enemy_info.ini */
+static int g_use = 1, g_use_el = 1, g_use_st = 1;                    /* unlock = use: how many tries teach a resistance */
+static char g_learned_path[1024] = "enemy_info_learned.txt";
 
 void enemy_info_set(int on) { g_on = on; }
 
 static const char* const INI_TEXT =
     "# DQIX enemy info (Mods > Enemy info in battles): the panel with the enemies' HP, weaknesses and resistances.\n"
-    "# How many times a monster must have been defeated (the Defeated Monster List's count) before each part shows:\n"
+    "# How the panel learns a monster's resistances:\n"
+    "#   use: each element and status effect once it was tried on that monster (hit or resisted);\n"
+    "#        kept per monster, for all save files, in enemy_info_learned.txt\n"
+    "#   defeats: by how often that monster was defeated (the Defeated Monster List's count)\n"
+    "unlock = %s\n"
+    "# unlock = use: how many tries on a monster teach one element / one status effect\n"
+    "uses_elements = %d\n"
+    "uses_status = %d\n"
+    "# How many times a monster must have been defeated before its HP and MP show (both ways)\n"
     "defeats_hp_mp = %d\n"
+    "# unlock = defeats: how many defeats show the elements / the status effects\n"
     "defeats_elements = %d\n"
     "defeats_status = %d\n"
     "# When it shows: examine (while the battle's Examine message is open) or always (the whole battle)\n"
     "show = %s\n";
 
+static void learned_load(void);
+static void learned_save(void);
+static int g_tried_dirty;
+
 void enemy_info_load(const char* path) {
+    {   /* enemy_info_learned.txt in the ini's folder */
+        const char* sl = strrchr(path, '/'); const char* bs = strrchr(path, '\\'); if (bs > sl) sl = bs;
+        int n = sl ? (int)(sl - path + 1) : 0;
+        snprintf(g_learned_path, sizeof g_learned_path, "%.*senemy_info_learned.txt", n, path);
+    }
     FILE* f = fopen(path, "r");
     if (!f) {                                                   /* not there yet: write it with the defaults */
         f = fopen(path, "w");
-        if (f) { fprintf(f, INI_TEXT, g_need_hp, g_need_el, g_need_st, g_always ? "always" : "examine"); fclose(f); }
+        if (f) { fprintf(f, INI_TEXT, g_use ? "use" : "defeats", g_use_el, g_use_st, g_need_hp, g_need_el, g_need_st, g_always ? "always" : "examine"); fclose(f); }
+        learned_load();
         return;
     }
     char line[256];
@@ -67,8 +93,12 @@ void enemy_info_load(const char* path) {
         else if (!strcmp(key, "defeats_elements")) g_need_el = v;
         else if (!strcmp(key, "defeats_status")) g_need_st = v;
         else if (!strcmp(key, "show")) g_always = !strcmp(val, "always");
+        else if (!strcmp(key, "unlock")) g_use = strcmp(val, "defeats") != 0;
+        else if (!strcmp(key, "uses_elements")) g_use_el = v ? v : 1;
+        else if (!strcmp(key, "uses_status")) g_use_st = v ? v : 1;
     }
     fclose(f);
+    learned_load();
 }
 
 /* ---------------------------------------------------------------- the game's memory */
@@ -145,6 +175,7 @@ typedef struct {
     const char* st[N_RES];                      /* the status effects (7..21) */
     const char *hp, *mp, *legend, *immune, *imm, *none, *unknown, *defeated, *notyet1, *notyet;
     const char* count;                          /* the defeats, in each monster's top right corner */
+    const char *untried, *untried_all, *hp_need; /* unlock = use: status effects not tried yet; HP/MP still to learn */
 } Words;
 static const Words W_EN = {
     { "Fire", "Ice", "Wind", "Blast", "Earth", "Dark", "Light" },
@@ -153,6 +184,7 @@ static const Words W_EN = {
     "Status effects: no resistance", "Status effects: ?", "Defeated %d of %d times: more to learn",
     "Not defeated yet: defeat it once to learn about it", "Not defeated yet: defeat it %d times to learn about it",
     "defeated %d",
+    "? %d more not tried on it yet", "Status effects: not tried on it yet", "HP/MP: defeated %d of %d times",
 };
 static const Words W_DE = {
     { "Feuer", "Eis", "Wind", "Explos.", "Erde", "Dunkel", "Licht" },
@@ -161,6 +193,7 @@ static const Words W_DE = {
     "Statuseffekte: kein Widerstand", "Statuseffekte: ?", "%d von %d Mal besiegt: es gibt noch mehr zu erfahren",
     "Noch nicht besiegt: einmal besiegen, um mehr zu erfahren", "Noch nicht besiegt: %d-mal besiegen, um mehr zu erfahren",
     "%d\xc3\x97 besiegt",
+    "? %d weitere noch nicht ausprobiert", "Statuseffekte: noch nicht ausprobiert", "LP/MP: %d von %d Mal besiegt",
 };
 static const Words W_FR = {
     { "Feu", "Glace", "Vent", "Explos.", "Terre", "T\xc3\xa9n\xc3\xa8" "b.", "Lumi\xc3\xa8re" },
@@ -169,6 +202,7 @@ static const Words W_FR = {
     "Alt\xc3\xa9rations : aucune r\xc3\xa9sistance", "Alt\xc3\xa9rations : ?", "Vaincu %d fois sur %d : il reste \xc3\xa0 apprendre",
     "Jamais vaincu : battez-le une fois pour en savoir plus", "Jamais vaincu : battez-le %d fois pour en savoir plus",
     "vaincu %d fois",
+    "? %d autres pas encore essay\xc3\xa9" "es", "Alt\xc3\xa9rations : pas encore essay\xc3\xa9" "es", "PV/PM : vaincu %d fois sur %d",
 };
 static const Words W_ES = {
     { "Fuego", "Hielo", "Viento", "Explos.", "Tierra", "Oscur.", "Luz" },
@@ -177,6 +211,7 @@ static const Words W_ES = {
     "Estados: sin resistencia", "Estados: ?", "Derrotado %d de %d veces: a\xc3\xban queda por saber",
     "A\xc3\xban no derrotado: derr\xc3\xb3talo una vez para saber m\xc3\xa1s", "A\xc3\xban no derrotado: derr\xc3\xb3talo %d veces para saber m\xc3\xa1s",
     "derrotado %d veces",
+    "? %d m\xc3\xa1s a\xc3\xban sin probar", "Estados: a\xc3\xban sin probar", "PV/PM: derrotado %d de %d veces",
 };
 static const Words W_IT = {
     { "Fuoco", "Ghiaccio", "Vento", "Esplos.", "Terra", "Oscur.", "Luce" },
@@ -185,6 +220,7 @@ static const Words W_IT = {
     "Stati: nessuna resistenza", "Stati: ?", "Sconfitto %d volte su %d: c'\xc3\xa8 altro da scoprire",
     "Mai sconfitto: sconfiggilo una volta per saperne di pi\xc3\xb9", "Mai sconfitto: sconfiggilo %d volte per saperne di pi\xc3\xb9",
     "sconfitto %d volte",
+    "? altri %d non ancora provati", "Stati: non ancora provati", "PV/PM: sconfitto %d volte su %d",
 };
 /* g_mon_lang: 1 English, 2 French, 3 German, 4 Italian, 5 Spanish (the game's own numbers) */
 static const Words* words(void) {
@@ -224,6 +260,66 @@ static int defeats(int id) {
 
 /* One kind (0 weak, 1 resists, 2 immune) over a range of resistances, grouped by how much:
  * "Weak +50%: Blast" or "Resists 50%: Dazzle, Snooze · 25%: Fuddle, Fizzle"; "" if none. */
+/* ---------------------------------------------------------------- learning by using (unlock = use) */
+/* How often each resistance was tried on each monster, for all save files: enemy_info_learned.txt,
+ * a line "<monster ID> <type> <count>" each (type 1-22: the resistance byte + 1, as the game counts). */
+#define N_TYPE (N_RES + 1)
+static uint16_t (*g_tried)[N_TYPE];
+
+static void learned_load(void) {
+    if (!g_tried) g_tried = calloc(MAX_ID, sizeof *g_tried);
+    if (!g_tried) return;
+    FILE* f = fopen(g_learned_path, "r");
+    if (!f) return;
+    char line[128];
+    while (fgets(line, sizeof line, f)) {
+        int id, type, n;
+        if (line[0] == '#' || sscanf(line, "%d %d %d", &id, &type, &n) != 3) continue;
+        if (id > 0 && id < MAX_ID && type > 0 && type < N_TYPE && n > 0) g_tried[id][type] = (uint16_t)(n > 60000 ? 60000 : n);
+    }
+    fclose(f);
+}
+
+static void learned_save(void) {
+    if (!g_tried || !g_tried_dirty) return;
+    char tmp[1040]; snprintf(tmp, sizeof tmp, "%s.tmp", g_learned_path);
+    FILE* f = fopen(tmp, "w");
+    if (!f) return;
+    fprintf(f, "# DQIX enemy info: how often each resistance was tried on each monster (all save files).\n"
+               "# <monster ID> <type: 1 fire, 2 ice, 3 wind, 4 blast, 5 earth, 6 dark, 7 light, 9-22 status effects> <count>\n");
+    for (int id = 1; id < MAX_ID; id++)
+        for (int t = 1; t < N_TYPE; t++)
+            if (g_tried[id][t]) fprintf(f, "%d %d %d\n", id, t, g_tried[id][t]);
+    if (fclose(f) != 0) { remove(tmp); return; }
+    remove(g_learned_path);                                     /* (Windows' rename doesn't replace) */
+    if (rename(tmp, g_learned_path) == 0) g_tried_dirty = 0;
+}
+
+static int tried(int id, int type) { return g_tried && id > 0 && id < MAX_ID && type > 0 && type < N_TYPE ? g_tried[id][type] : 0; }
+
+/* func_ov000_02156b38(battle, r1 combatant, r2 type): every resistance check of the battle code.
+ * Counted when the combatant is a monster (flags 0x80, not 0x800: the party has 0x800) and the
+ * check comes from carrying out an action: the damage code func_ov024_021e6a90 or the status
+ * effects' func_ov000_02156648 (other callers may only weigh up a choice). The game's own
+ * answer is left as it is. */
+void wrap_res_factor_orig(Cpu* c);
+void wrap_res_factor(Cpu* c) {
+    static int log = -1;
+    if (log < 0) log = getenv("DQIX_ENEMYINFO") != NULL;
+    uint32_t idx = c->r[1], type = c->r[2], lr = c->r[14];
+    wrap_res_factor_orig(c);
+    if (idx >= N_OBJ || type < 1 || type >= N_TYPE) return;
+    uint32_t o = r32(GAMESTATE + 8 + 4 * idx);
+    if (!valid(o)) return;
+    uint32_t fl = r16(o);
+    int id = (int)(r16(o + 2) & 0xFFF);
+    int acting = (lr >= 0x021e6a90u && lr < 0x021e7ba8u) || (lr >= 0x02156648u && lr < 0x02156af0u);
+    if (log) fprintf(stderr, "resfactor f%llu idx %u type %u id %d flags %04x lr %08x%s\n", (unsigned long long)g_frame, idx, type, id, fl, lr, acting ? "" : " (not counted)");
+    if (!(fl & 0x80) || (fl & 0x800) || !acting || !id || id >= MAX_ID) return;
+    if (!g_tried) { g_tried = calloc(MAX_ID, sizeof *g_tried); if (!g_tried) return; }
+    if (g_tried[id][type] < 60000) { g_tried[id][type]++; g_tried_dirty = 1; }
+}
+
 static void res_line(char* out, size_t cap, const char* label, const uint8_t* res, int from, int to, int kind) {
     size_t o = 0; int groups = 0, done[N_RES] = { 0 };
     out[0] = 0;
@@ -303,6 +399,10 @@ static int line(int x, int y, int max_w, float px, uint32_t c, const char* s) {
 
 const uint8_t* enemy_info_draw(int ww, int wh, int* rect) {
     rect[0] = rect[1] = rect[2] = rect[3] = 0;
+    {   /* what was tried, written down every 2 seconds at most */
+        static uint64_t last;
+        if (g_tried_dirty && g_frame - last >= 120) { learned_save(); last = g_frame; }
+    }
     if (!g_on || !g_rom || !text_ready() || !(overlays_loaded_mask() & 1) || !valid(r32(GAMESTATE + 8))) { g_shown = 0; return NULL; }
     if (!g_always && !examining()) { g_shown = 0; return NULL; }
     load(g_fw_language);
@@ -313,9 +413,10 @@ const uint8_t* enemy_info_draw(int ww, int wh, int* rect) {
     if (!ng) { g_shown = 0; return NULL; }
 
     /* what it would show: if nothing changed (nor the window's size), the old layer stays */
-    char sig[2048]; size_t so = (size_t)snprintf(sig, sizeof sig, "%d %d %d %d %d|", ww, wh, g_need_hp, g_need_el, g_need_st);
+    char sig[2048]; size_t so = (size_t)snprintf(sig, sizeof sig, "%d %d %d %d %d %d|", ww, wh, g_use, g_need_hp, g_need_el, g_need_st);
     for (int k = 0; k < ng && so < sizeof sig - 64; k++) {
-        so += (size_t)snprintf(sig + so, sizeof sig - so, "%d:%d:%d:%d", gr[k].id, defeats(gr[k].id), gr[k].mp, gr[k].n);
+        so += (size_t)snprintf(sig + so, sizeof sig - so, "%d:%d:%d:%d:", gr[k].id, defeats(gr[k].id), gr[k].mp, gr[k].n);
+        if (g_use) for (int t = 1; t < N_TYPE && so < sizeof sig - 4; t++) sig[so++] = tried(gr[k].id, t) >= (t <= 8 ? g_use_el : g_use_st) ? '1' : '0';
         for (int j = 0; j < gr[k].n && so < sizeof sig - 16; j++) so += (size_t)snprintf(sig + so, sizeof sig - so, ",%d", gr[k].hp[j]);
         if (so < sizeof sig - 2) sig[so++] = '|', sig[so] = 0;
     }
@@ -336,6 +437,13 @@ const uint8_t* enemy_info_draw(int ww, int wh, int* rect) {
         int d = defeats(gr[k].id);
         int know_hp = d >= g_need_hp, know_el = d >= g_need_el, know_st = d >= g_need_st;
         int need = g_need_hp > g_need_el ? g_need_hp : g_need_el; if (g_need_st > need) need = g_need_st;
+        /* unlock = use: each element and status effect by itself (known[] by resistance byte) */
+        int known[N_RES], n_known_st = 0, n_st = 0;
+        for (int e = 0; e < N_RES; e++) {
+            known[e] = g_use ? tried(gr[k].id, e + 1) >= (e < 8 ? g_use_el : g_use_st) : (e < 7 ? know_el : know_st);
+            if (e >= 8 && RES_NAME[e]) { n_st++; n_known_st += known[e]; }
+        }
+        if (g_use) need = g_need_hp;
         char t[512];
         y += pad / 2; fill(pad, y, tw, 1, 0x34406A, 255); y += pad / 2;
         {   /* the name, and in the top right corner how often it was defeated */
@@ -366,24 +474,24 @@ const uint8_t* enemy_info_draw(int ww, int wh, int* rect) {
             for (int e = 0; e < 7; e++) {
                 int v = mo->res[e], x = pad + e * (cw + gap);
                 uint32_t fg, bg; res_colors(v, &fg, &bg);
-                if (!know_el) { fg = 0x5E6788; bg = 0x121831; }  /* not learned yet: grey cells with ? */
+                if (!known[e]) { fg = 0x5E6788; bg = 0x121831; }  /* not learned yet: grey cells with ? */
                 fill(x, y, cw, ch, bg, 235);
                 fill(x, y, cw, 1, fg, 160); fill(x, y + ch - 1, cw, 1, fg, 160); fill(x, y, 1, ch, fg, 160); fill(x + cw - 1, y, 1, ch, fg, 160);
                 char nm[16]; snprintf(nm, sizeof nm, "%s", L->cell[e]);
                 while (strlen(nm) > 2 && text_width(cp, nm) > cw - 4) nm[strlen(nm) - 1] = 0;   /* too narrow: shortened */
                 text_draw(g_rgb, LW, LH, x + (cw - text_width(cp, nm)) / 2, y + (int)(cp * 0.15f), cp, fg, nm);
                 char vt[16]; res_value(v, vt, sizeof vt, 0);
-                if (!know_el) snprintf(vt, sizeof vt, "?");
+                if (!known[e]) snprintf(vt, sizeof vt, "?");
                 text_draw(g_rgb, LW, LH, x + (cw - text_width(cp, vt)) / 2, y + (int)(cp * 1.25f), cp, fg, vt);
             }
             y += ch + pad / 2;
         }
-        if (know_st) {                                          /* the status effects: a row per strength */
+        if (g_use ? n_known_st > 0 : know_st) {                 /* the status effects: a row per strength */
             int done[N_RES] = { 0 }, any = 0, lw = text_width(sp, "\xc3\x97" "0.25") + pad;
             for (;;) {
                 int best = -1;
                 for (int e = 7; e < N_RES; e++) {
-                    if (!RES_NAME[e] || done[e] || mo->res[e] == 100) continue;
+                    if (!RES_NAME[e] || done[e] || !known[e] || (mo->res[e] == 100 && !g_use)) continue;
                     int v = mo->res[e], b = best < 0 ? 0 : mo->res[best];
                     /* immune first, then the strongest resistance, then the weaknesses (strongest first) */
                     int rank = v == 0 ? 0 : v < 100 ? 1 + v : 1000 - v, brank = best < 0 ? 99999 : (b == 0 ? 0 : b < 100 ? 1 + b : 1000 - b);
@@ -393,7 +501,7 @@ const uint8_t* enemy_info_draw(int ww, int wh, int* rect) {
                 int v = mo->res[best];
                 size_t o = 0; t[0] = 0;
                 for (int e = 7; e < N_RES; e++) {
-                    if (!RES_NAME[e] || done[e] || mo->res[e] != v) continue;
+                    if (!RES_NAME[e] || done[e] || !known[e] || mo->res[e] != v) continue;
                     done[e] = 1;
                     o += (size_t)snprintf(t + o, sizeof t - o, "%s%s", o ? ", " : "", L->st[e]);
                     if (o >= sizeof t - 32) break;
@@ -405,12 +513,22 @@ const uint8_t* enemy_info_draw(int ww, int wh, int* rect) {
                 any = 1;
             }
             if (!any) y = line(pad, y, tw, sp, GREY, L->none);
+            if (g_use && n_known_st < n_st) {                   /* the ones not tried yet */
+                snprintf(t, sizeof t, L->untried, n_st - n_known_st);
+                y = line(pad, y, tw, sp, GREY, t);
+            }
+        } else if (g_use) {
+            int lw = text_width(sp, "\xc3\x97" "0.25") + pad;
+            text_draw(g_rgb, LW, LH, pad, y, sp, GREY, "?");
+            y = line(pad + lw, y, tw - lw, sp, GREY, L->untried_all);
         } else {                                                /* not learned yet */
             int lw = text_width(sp, "\xc3\x97" "0.25") + pad;
             text_draw(g_rgb, LW, LH, pad, y, sp, GREY, "?");
             y = line(pad + lw, y, tw - lw, sp, GREY, L->unknown);
         }
-        if (d < need) {
+        if (g_use) {
+            if (d < need) { snprintf(t, sizeof t, L->hp_need, d, need); y = line(pad, y, tw, cp, GREY, t); }
+        } else if (d < need) {
             if (d) snprintf(t, sizeof t, L->defeated, d, need);
             else if (need == 1) snprintf(t, sizeof t, "%s", L->notyet1);
             else snprintf(t, sizeof t, L->notyet, need);
@@ -432,12 +550,15 @@ const uint8_t* enemy_info_draw(int ww, int wh, int* rect) {
     return g_out;
 }
 
+void enemy_info_save(void) { learned_save(); }
+
 void enemy_info_layer_size(int* w, int* h) { *w = LW; *h = LH; }
 
 /* Tests (DQIX_ENEMYINFO=1): what the panel would say, as text, once a second while a battle runs. */
 void enemy_info_log(void) {
     static int on = -1; static int tick;
     if (on < 0) on = getenv("DQIX_ENEMYINFO") != NULL;
+    if (on && g_tried_dirty && tick % 120 == 0) learned_save();
     if (!on || ++tick % 30 || !g_rom || !(overlays_loaded_mask() & 1) || !valid(r32(GAMESTATE + 8))) return;
     load(g_fw_language);
     if (!g_mon) return;
@@ -448,7 +569,8 @@ void enemy_info_log(void) {
         if (!mo) continue;
         res_line(w, sizeof w, "weak ", mo->res, 0, 6, 0); res_line(r, sizeof r, "resists ", mo->res, 0, 6, 1); res_line(i, sizeof i, "immune ", mo->res, 0, 6, 2);
         res_line(sw, sizeof sw, "s-weak ", mo->res, 7, N_RES - 1, 0); res_line(sr, sizeof sr, "s-resists ", mo->res, 7, N_RES - 1, 1); res_line(si, sizeof si, "s-immune ", mo->res, 7, N_RES - 1, 2);
-        fprintf(stderr, "enemyinfo f%llu examine %d id %d \"%s\" x%d HP %d/%d defeated %d list %d | %s | %s | %s | %s | %s | %s\n", (unsigned long long)g_frame, examining(),
-                gr[k].id, mo->name, gr[k].n, gr[k].hp[0], gr[k].maxhp[0], defeats(gr[k].id), mo->list, w, r, i, sw, sr, si);
+        char tr[N_TYPE + 1]; for (int t = 1; t < N_TYPE; t++) tr[t - 1] = tried(gr[k].id, t) ? (char)('0' + (tried(gr[k].id, t) > 9 ? 9 : tried(gr[k].id, t))) : '.'; tr[N_TYPE - 1] = 0;
+        fprintf(stderr, "enemyinfo f%llu examine %d id %d \"%s\" x%d HP %d/%d defeated %d list %d tried %s | %s | %s | %s | %s | %s | %s\n", (unsigned long long)g_frame, examining(),
+                gr[k].id, mo->name, gr[k].n, gr[k].hp[0], gr[k].maxhp[0], defeats(gr[k].id), mo->list, tr, w, r, i, sw, sr, si);
     }
 }
