@@ -21,7 +21,10 @@
  *     Sap, Decelerate, Spooky Aura, Charm.
  *   data/prm/mon_data.gp2, mon_data_<lang>.nat: a word (the number), then 28
  *     bytes a monster: +0 the offset of its name in the texts that follow,
- *     +8 its ID, +16 its number in the Defeated Monster List.
+ *     +8 its ID, +10 bits 7-10 its family (0 Slime, 1 Beast, 2 Dragon, 3 Bug,
+ *     4 Bird, 5 Plant, 6 Material, 7 Machine, 8 Zombie, 9 Demon, 10 Elemental,
+ *     11 Humanoid, 12 Aquatic, 13 the bosses' ???), +16 its number in the
+ *     Defeated Monster List.
  * The game's memory (the same in the USA and the European version):
  *   GameState 0x020F33D8: +8 the game objects (cheats.c); a monster in a
  *     battle: flags 0x80 and not 0x800, +2 its ID, +0x138 its current stats
@@ -129,7 +132,7 @@ static int examining(void) {
 /* ---------------------------------------------------------------- the ROM's monster data */
 #define MAX_ID 1024
 #define N_RES 22
-typedef struct { char name[64]; uint8_t res[N_RES]; uint16_t list; uint8_t have; } Mon;
+typedef struct { char name[64]; uint8_t res[N_RES]; uint16_t list; uint8_t have, fam; } Mon;   /* fam: 0-12, 13 the game's ??? */
 static Mon* g_mon;
 static int g_mon_lang = -1;
 
@@ -167,6 +170,7 @@ static void load(int language) {
             uint32_t id = rd16(r + 8) & 0xFFF, a = rd32(r);
             if (!id || id >= MAX_ID || g_mon[id].name[0]) continue;
             g_mon[id].list = (uint16_t)rd16(r + 16);
+            g_mon[id].fam = (uint8_t)((rd16(r + 10) >> 7) & 0xF);
             if (pool + a < len && memchr(d + pool + a, 0, len - pool - a)) decode_name((const char*)d + pool + a, g_mon[id].name, sizeof g_mon[id].name);
         }
     }
@@ -184,6 +188,7 @@ typedef struct {
     const char *hp, *mp, *legend, *immune, *imm, *none, *unknown, *defeated, *notyet1, *notyet;
     const char* count;                          /* the defeats, in each monster's top right corner */
     const char *untried, *untried_all, *hp_need; /* unlock = use: status effects not tried yet; HP/MP still to learn */
+    const char* fam[14];                        /* the families, as the Defeated Monster List names them; 13 (???): unknown */
 } Words;
 static const Words W_EN = {
     { "Fire", "Ice", "Wind", "Blast", "Earth", "Dark", "Light" },
@@ -193,6 +198,7 @@ static const Words W_EN = {
     "Not defeated yet: defeat it once to learn about it", "Not defeated yet: defeat it %d times to learn about it",
     "defeated %d",
     "Not tried yet: %s", "Status effects: not tried on it yet", "HP/MP: defeated %d of %d times",
+    { "Slime", "Beast", "Dragon", "Bug", "Bird", "Plant", "Material", "Machine", "Zombie", "Demon", "Elemental", "Humanoid", "Aquatic", "Unknown" },
 };
 static const Words W_DE = {
     { "Feuer", "Eis", "Wind", "Explos.", "Erde", "Dunkel", "Licht" },
@@ -202,6 +208,7 @@ static const Words W_DE = {
     "Noch nicht besiegt: einmal besiegen, um mehr zu erfahren", "Noch nicht besiegt: %d-mal besiegen, um mehr zu erfahren",
     "%d\xc3\x97 besiegt",
     "Noch nicht ausprobiert: %s", "Statuseffekte: noch nicht ausprobiert", "LP/MP: %d von %d Mal besiegt",
+    { "Schleime", "Bestien", "Drachen", "K\xc3\xa4" "fer", "V\xc3\xb6" "gel", "Pflanzen", "Materialwesen", "Maschinen", "Zombies", "D\xc3\xa4" "monen", "Elementare", "Humanoide", "Wasserwesen", "Unbekannt" },
 };
 static const Words W_FR = {
     { "Feu", "Glace", "Vent", "Explos.", "Terre", "T\xc3\xa9n\xc3\xa8" "b.", "Lumi\xc3\xa8re" },
@@ -211,6 +218,7 @@ static const Words W_FR = {
     "Jamais vaincu : battez-le une fois pour en savoir plus", "Jamais vaincu : battez-le %d fois pour en savoir plus",
     "vaincu %d fois",
     "Pas encore essay\xc3\xa9" "s : %s", "Alt\xc3\xa9rations : pas encore essay\xc3\xa9" "es", "PV/PM : vaincu %d fois sur %d",
+    { "Gluants", "B\xc3\xaa" "tes", "Dragons", "Bestioles", "Oiseaux", "Plantes", "Mati\xc3\xa8" "res", "Machines", "Zombies", "D\xc3\xa9" "mons", "\xc3\x89" "l\xc3\xa9" "mentaires", "Humano\xc3\xaf" "des", "Aquatiques", "Inconnu" },
 };
 static const Words W_ES = {
     { "Fuego", "Hielo", "Viento", "Explos.", "Tierra", "Oscur.", "Luz" },
@@ -220,6 +228,7 @@ static const Words W_ES = {
     "A\xc3\xban no derrotado: derr\xc3\xb3talo una vez para saber m\xc3\xa1s", "A\xc3\xban no derrotado: derr\xc3\xb3talo %d veces para saber m\xc3\xa1s",
     "derrotado %d veces",
     "A\xc3\xban sin probar: %s", "Estados: a\xc3\xban sin probar", "PV/PM: derrotado %d de %d veces",
+    { "Limos", "Bestias", "Dragones", "Insectos", "Aves", "Plantas", "Material", "M\xc3\xa1" "quinas", "Zombis", "Demonios", "Elemental", "Humanoides", "Acu\xc3\xa1" "ticos", "Desconocido" },
 };
 static const Words W_IT = {
     { "Fuoco", "Ghiaccio", "Vento", "Esplos.", "Terra", "Oscur.", "Luce" },
@@ -229,6 +238,7 @@ static const Words W_IT = {
     "Mai sconfitto: sconfiggilo una volta per saperne di pi\xc3\xb9", "Mai sconfitto: sconfiggilo %d volte per saperne di pi\xc3\xb9",
     "sconfitto %d volte",
     "Non ancora provati: %s", "Stati: non ancora provati", "PV/PM: sconfitto %d volte su %d",
+    { "Slime", "Belve", "Draghi", "Insetti", "Volatili", "Piante", "Materiali", "Macchine", "Non-morti", "Demoni", "Elementi", "Umanoidi", "Acquatici", "Sconosciuto" },
 };
 /* g_mon_lang: 1 English, 2 French, 3 German, 4 Italian, 5 Spanish (the game's own numbers) */
 static const Words* words(void) {
@@ -489,7 +499,16 @@ const uint8_t* enemy_info_draw(int ww, int wh, int* rect) {
             int cw = text_width(cp, c);
             text_draw(g_rgb, LW, LH, pad + tw - cw, y + (int)(px - cp) / 2, cp, GREY, c);
             snprintf(t, sizeof t, gr[k].n > 1 ? "%s  \xc3\x97%d" : "%s", mo && mo->name[0] ? mo->name : "?", gr[k].n);
-            y = line(pad, y, tw - cw - pad, px, WHITE, t);
+            const char* fam = mo && mo->have && mo->fam < 14 ? L->fam[mo->fam] : NULL;   /* the family: always shown */
+            int nw = text_width(px, t), fw = fam ? text_width(cp, fam) : 0, room = tw - cw - pad, gap = (int)(px * 0.5f);
+            if (fam && nw + gap + fw <= room) {                 /* after the name, smaller and grey */
+                text_draw(g_rgb, LW, LH, pad, y, px, WHITE, t);
+                text_draw(g_rgb, LW, LH, pad + nw + gap, y + (int)(px - cp) / 2, cp, GREY, fam);
+                y += (int)(px * 1.15f + 0.5f);                  /* (text_wrap's line height) */
+            } else {
+                y = line(pad, y, room, px, WHITE, t);
+                if (fam) y = line(pad, y, tw, cp, GREY, fam);
+            }
         }
         if (!mo || !mo->have) { y = line(pad, y, tw, sp, GREY, "(not in the ROM's monster data)"); continue; }
         if (know_hp) {
@@ -609,7 +628,7 @@ void enemy_info_log(void) {
         res_line(w, sizeof w, "weak ", mo->res, 0, 6, 0); res_line(r, sizeof r, "resists ", mo->res, 0, 6, 1); res_line(i, sizeof i, "immune ", mo->res, 0, 6, 2);
         res_line(sw, sizeof sw, "s-weak ", mo->res, 7, N_RES - 1, 0); res_line(sr, sizeof sr, "s-resists ", mo->res, 7, N_RES - 1, 1); res_line(si, sizeof si, "s-immune ", mo->res, 7, N_RES - 1, 2);
         char tr[N_TYPE + 1]; for (int t = 1; t < N_TYPE; t++) tr[t - 1] = tried(gr[k].id, t) ? (char)('0' + (tried(gr[k].id, t) > 9 ? 9 : tried(gr[k].id, t))) : '.'; tr[N_TYPE - 1] = 0;
-        fprintf(stderr, "enemyinfo f%llu examine %d id %d \"%s\" x%d HP %d/%d defeated %d list %d tried %s | %s | %s | %s | %s | %s | %s\n", (unsigned long long)g_frame, examining(),
-                gr[k].id, mo->name, gr[k].n, gr[k].hp[0], gr[k].maxhp[0], defeats(gr[k].id), mo->list, tr, w, r, i, sw, sr, si);
+        fprintf(stderr, "enemyinfo f%llu examine %d id %d \"%s\" (%s) x%d HP %d/%d defeated %d list %d tried %s | %s | %s | %s | %s | %s | %s\n", (unsigned long long)g_frame, examining(),
+                gr[k].id, mo->name, mo->fam < 14 ? W_EN.fam[mo->fam] : "?", gr[k].n, gr[k].hp[0], gr[k].maxhp[0], defeats(gr[k].id), mo->list, tr, w, r, i, sw, sr, si);
     }
 }
