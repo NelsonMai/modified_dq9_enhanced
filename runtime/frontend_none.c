@@ -101,7 +101,9 @@ static void pace(void) {
     }
 }
 
+void enemy_info_log(void);
 void frontend_frame(void) {
+    enemy_info_log();                                          /* tests: DQIX_ENEMYINFO */
     frame_time();
     pace();
     int16_t buf[2048 * 2];

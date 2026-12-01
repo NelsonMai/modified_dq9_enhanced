@@ -1,0 +1,284 @@
+/* Enemy info (Mods > Enemy info in battles): a panel during battles with each
+ * enemy's HP and MP, its weaknesses and resistances to the elements and to
+ * status effects. What it shows grows with how often that monster has been
+ * defeated (the Defeated Monster List's count): HP and MP after a quarter of
+ * enemy_info_defeats, the elements after half, the statuses after all of them.
+ * Nothing about the monsters is kept in this project: everything comes from
+ * the player's ROM and the game's memory.
+ *
+ * The ROM (see dq9_rom_modding, docs/formats/monsters.md):
+ *   data/prm/mon_btldata.nat: a word (bits 0-11 the number of monsters), then
+ *     132 bytes a monster: +0 its ID (bits 0-11), +92 HP, MP, attack, defence,
+ *     agility (halfwords), +108 22 resistances, each the percent of the damage
+ *     or the effect it takes (100 as usual, 125 weak, 50 half, 0 immune):
+ *     fire, ice, wind, blast, earth, dark, light, Drain Magic, Dazzle, Snooze,
+ *     Whack, (an unknown one), Fuddle, Fizzle, Stun, Poison, Paralysis, Blunt,
+ *     Sap, Decelerate, Spooky Aura, Charm.
+ *   data/prm/mon_data.gp2, mon_data_<lang>.nat: a word (the number), then 28
+ *     bytes a monster: +0 the offset of its name in the texts that follow,
+ *     +8 its ID, +16 its number in the Defeated Monster List.
+ * The game's memory (the same in the USA and the European version):
+ *   GameState 0x020F33D8: +8 the game objects (cheats.c); a monster in a
+ *     battle: flags 0x80 and not 0x800, +2 its ID, +0x138 its current stats
+ *     (HP, MP, max HP, max MP).
+ *   GameState + 0x75F0: the Defeated Monster List, a word a monster in the
+ *     list's order: bits 0-9 how often it was defeated. */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "enemy_info.h"
+#include "nds.h"
+#include "romfs.h"
+#include "text.h"
+
+uint64_t overlays_loaded_mask(void);          /* dispatch.c: bit n = overlay n is in memory */
+
+static int g_on = 1, g_need = 1;
+
+void enemy_info_set(int on, int defeats_for_all) { g_on = on; g_need = defeats_for_all < 1 ? 1 : defeats_for_all; }
+
+/* ---------------------------------------------------------------- the game's memory */
+static int valid(uint32_t a) { return (a >> 22) == (0x02000000u >> 22); }
+static const uint8_t* ram(uint32_t a) { return g_main_ram + ((a - 0x02000000u) & (MAIN_RAM_SIZE - 1)); }
+static uint32_t r32(uint32_t a) { const uint8_t* p = ram(a); return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24; }
+static uint32_t r16(uint32_t a) { const uint8_t* p = ram(a); return (uint32_t)p[0] | (uint32_t)p[1] << 8; }
+#define GAMESTATE 0x020F33D8u
+#define N_OBJ 0xE9
+#define DEFEATED (GAMESTATE + 0x75F0u)
+
+/* ---------------------------------------------------------------- the ROM's monster data */
+#define MAX_ID 1024
+#define N_RES 22
+typedef struct { char name[64]; uint8_t res[N_RES]; uint16_t list; uint8_t have; } Mon;
+static Mon* g_mon;
+static int g_mon_lang = -1;
+
+static uint32_t rd32(const uint8_t* p) { return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24; }
+static uint32_t rd16(const uint8_t* p) { return (uint32_t)p[0] | (uint32_t)p[1] << 8; }
+
+static void load(int language) {
+    static const char* const CODE[] = { "en", "en", "fr", "de", "it", "es" };
+    if (language < 1 || language > 5) language = 1;
+    if (g_rom_size >= 16 && g_rom[15] == 'E' && (language == 3 || language == 4)) language = 1;   /* the USA game: English, French, Spanish */
+    if (g_mon && g_mon_lang == language) return;
+    if (!g_mon) g_mon = calloc(MAX_ID, sizeof(Mon));
+    if (!g_mon) return;
+    memset(g_mon, 0, MAX_ID * sizeof(Mon));
+    g_mon_lang = language;
+    uint32_t blen;
+    const uint8_t* b = rom_file("data/prm/mon_btldata.nat", &blen);
+    if (b && blen >= 4) {
+        uint32_t n = rd32(b) & 0xFFF;
+        for (uint32_t i = 0; i < n && 4 + 132 * (i + 1) <= blen; i++) {
+            const uint8_t* r = b + 4 + 132 * i;
+            uint32_t id = rd16(r) & 0xFFF;
+            if (id && id < MAX_ID && !g_mon[id].have) { memcpy(g_mon[id].res, r + 108, N_RES); g_mon[id].have = 1; }
+        }
+    }
+    uint32_t glen, len;
+    const uint8_t* g = rom_file("data/prm/mon_data.gp2", &glen);
+    char file[32]; snprintf(file, sizeof file, "mon_data_%s.nat", CODE[language]);
+    uint8_t* d = g ? gpc_file(g, glen, file, &len) : NULL;
+    if (!d && g) d = gpc_file(g, glen, "mon_data_en.nat", &len);
+    if (d && len >= 4) {
+        uint32_t n = rd32(d) & 0xFFF, pool = 4 + 28 * n;
+        for (uint32_t i = 0; i < n && pool <= len; i++) {
+            const uint8_t* r = d + 4 + 28 * i;
+            uint32_t id = rd16(r + 8) & 0xFFF, a = rd32(r);
+            if (!id || id >= MAX_ID || g_mon[id].name[0]) continue;
+            g_mon[id].list = (uint16_t)rd16(r + 16);
+            if (pool + a < len && memchr(d + pool + a, 0, len - pool - a)) decode_name((const char*)d + pool + a, g_mon[id].name, sizeof g_mon[id].name);
+        }
+    }
+    free(d);
+}
+
+/* ---------------------------------------------------------------- the battle */
+static const char* const RES_NAME[N_RES] = {
+    "Fire", "Ice", "Wind", "Blast", "Earth", "Dark", "Light", "Drain Magic", "Dazzle", "Snooze",
+    "Whack", NULL, "Fuddle", "Fizzle", "Stun", "Poison", "Paralysis", "Blunt", "Sap", "Decelerate", "Spooky Aura", "Charm",
+};
+
+typedef struct { int id, n, hp[8], maxhp[8], mp, maxmp; } Group;
+
+static int collect(Group* gr, int max) {
+    int ng = 0;
+    for (int i = 4; i < N_OBJ; i++) {
+        uint32_t o = r32(GAMESTATE + 8 + 4 * i);
+        if (!valid(o)) continue;
+        uint32_t fl = r16(o);
+        if (!(fl & 0x80) || (fl & 0x800)) continue;            /* in the battle, not the party */
+        uint32_t c = r32(o + 0x138);
+        if (!valid(c) || !r16(c)) continue;                     /* defeated */
+        int id = (int)(r16(o + 2) & 0xFFF), k;
+        for (k = 0; k < ng && gr[k].id != id; k++) {}
+        if (k == ng) { if (ng == max) continue; memset(&gr[ng], 0, sizeof gr[ng]); gr[ng].id = id; ng++; }
+        if (gr[k].n < 8) { gr[k].hp[gr[k].n] = (int)r16(c); gr[k].maxhp[gr[k].n] = (int)r16(c + 4); gr[k].n++; }
+        gr[k].mp = (int)r16(c + 2); gr[k].maxmp = (int)r16(c + 6);
+    }
+    return ng;
+}
+
+static int defeats(int id) {
+    if (!g_mon || id <= 0 || id >= MAX_ID || !g_mon[id].list) return 0;
+    return (int)(r32(DEFEATED + 4u * (g_mon[id].list - 1u)) & 0x3FF);
+}
+
+/* One kind (0 weak, 1 resists, 2 immune) over a range of resistances, grouped by how much:
+ * "Weak +50%: Blast" or "Resists 50%: Dazzle, Snooze · 25%: Fuddle, Fizzle"; "" if none. */
+static void res_line(char* out, size_t cap, const char* label, const uint8_t* res, int from, int to, int kind) {
+    size_t o = 0; int groups = 0, done[N_RES] = { 0 };
+    out[0] = 0;
+    for (;;) {
+        int best = -1;                                          /* the strongest value not listed yet */
+        for (int k = from; k <= to; k++) {
+            if (!RES_NAME[k] || done[k]) continue;
+            int v = res[k];
+            int fits = kind == 0 ? v > 100 : kind == 1 ? (v < 100 && v > 0) : v == 0;
+            if (!fits) { done[k] = 1; continue; }
+            if (best < 0 || (kind == 0 ? v > res[best] : v < res[best])) best = k;
+        }
+        if (best < 0) break;
+        int v = res[best], w;
+        if (kind == 0) w = snprintf(out + o, cap - o, "%s+%d%%: ", groups ? "  \xc2\xb7  " : label, v - 100);
+        else if (kind == 1) w = snprintf(out + o, cap - o, "%s%d%%: ", groups ? "  \xc2\xb7  " : label, 100 - v);
+        else w = snprintf(out + o, cap - o, "%s", label);
+        if (w < 0 || (size_t)w >= cap - o) break;
+        o += (size_t)w;
+        int first = 1;
+        for (int k = from; k <= to; k++) {
+            if (!RES_NAME[k] || done[k] || res[k] != v) continue;
+            done[k] = 1;
+            w = snprintf(out + o, cap - o, "%s%s", first ? "" : ", ", RES_NAME[k]);
+            if (w < 0 || (size_t)w >= cap - o) return;
+            o += (size_t)w; first = 0;
+        }
+        groups++;
+        if (kind == 2) break;
+    }
+}
+
+/* ---------------------------------------------------------------- the panel */
+static uint32_t* g_rgb; static uint8_t* g_a; static uint8_t* g_out;
+static int g_cap, LW, LH, g_rect[4], g_shown;
+static char g_sig[2048];
+
+static int grow(int w, int h) {
+    if ((size_t)w * h > (size_t)g_cap) {
+        free(g_rgb); free(g_a); free(g_out);
+        g_cap = w * h; g_rgb = malloc((size_t)g_cap * 4); g_a = malloc((size_t)g_cap); g_out = malloc((size_t)g_cap * 4);
+        if (!g_rgb || !g_a || !g_out) { g_cap = 0; return 0; }
+    }
+    LW = w; LH = h;
+    return 1;
+}
+static void fill(int x, int y, int w, int h, uint32_t c, int a) {
+    for (int j = y < 0 ? 0 : y; j < y + h && j < LH; j++)
+        for (int i = x < 0 ? 0 : x; i < x + w && i < LW; i++) { g_rgb[j * LW + i] = c; g_a[j * LW + i] = (uint8_t)a; }
+}
+
+/* Text drawn into g_rgb: the alpha where letters were drawn becomes solid. */
+static int line(int x, int y, int max_w, float px, uint32_t c, const char* s) {
+    int y2 = text_wrap(g_rgb, LW, LH, x, y, max_w, px, c, s);
+    return y2;
+}
+
+const uint8_t* enemy_info_draw(int ww, int wh, int* rect) {
+    rect[0] = rect[1] = rect[2] = rect[3] = 0;
+    if (!g_on || !g_rom || !text_ready() || !(overlays_loaded_mask() & 1) || !valid(r32(GAMESTATE + 8))) { g_shown = 0; return NULL; }
+    load(g_fw_language);
+    if (!g_mon) return NULL;
+    Group gr[8];
+    int ng = collect(gr, 8);
+    if (!ng) { g_shown = 0; return NULL; }
+
+    /* what it would show: if nothing changed (nor the window's size), the old layer stays */
+    char sig[2048]; size_t so = (size_t)snprintf(sig, sizeof sig, "%d %d %d|", ww, wh, g_need);
+    for (int k = 0; k < ng && so < sizeof sig - 64; k++) {
+        so += (size_t)snprintf(sig + so, sizeof sig - so, "%d:%d:%d:%d", gr[k].id, defeats(gr[k].id), gr[k].mp, gr[k].n);
+        for (int j = 0; j < gr[k].n && so < sizeof sig - 16; j++) so += (size_t)snprintf(sig + so, sizeof sig - so, ",%d", gr[k].hp[j]);
+        if (so < sizeof sig - 2) sig[so++] = '|', sig[so] = 0;
+    }
+    if (g_shown && !strcmp(sig, g_sig)) { memcpy(rect, g_rect, sizeof g_rect); return NULL; }
+
+    float px = wh * 0.022f; if (px < 13) px = 13; if (px > 26) px = 26;
+    float sp = px * 0.85f;                                      /* the smaller lines */
+    int m = (int)(px * 0.8f), pad = (int)(px * 0.6f), lh = (int)(px * 1.3f);
+    int pw = (int)(px * 22); if (pw > ww * 2 / 5) pw = ww * 2 / 5; if (pw < 240) pw = 240;
+    int maxh = wh - 2 * m; if (maxh < 100) maxh = 100;
+    if (!grow(pw, maxh)) return NULL;
+    const uint32_t BG = 0x0E1428, EDGE = 0x5A6CA8, WHITE = 0xFFFFFF, GREY = 0x9AA3BE, WEAK = 0xFF8C7A, RESIST = 0x8CC8FF, IMMUNE = 0xF8D860;
+    fill(0, 0, pw, maxh, BG, 205);
+    int y = pad, tw = pw - 2 * pad;
+    for (int k = 0; k < ng && y < maxh - lh; k++) {
+        const Mon* mo = gr[k].id < MAX_ID ? &g_mon[gr[k].id] : NULL;
+        int d = defeats(gr[k].id), need = g_need;
+        int know_hp = d >= (need + 3) / 4, know_el = d >= (need + 1) / 2, know_st = d >= need;
+        char t[512];
+        if (k) { fill(pad, y, tw, 1, 0x34406A, 255); y += pad / 2; }
+        snprintf(t, sizeof t, gr[k].n > 1 ? "%s x%d" : "%s", mo && mo->name[0] ? mo->name : "?", gr[k].n);
+        y = line(pad, y, tw, px, WHITE, t);
+        if (!mo || !mo->have) { y = line(pad, y, tw, sp, GREY, "(not in the ROM's monster data)"); continue; }
+        if (!d) { y = line(pad, y, tw, sp, GREY, "Not defeated yet: nothing known"); continue; }
+        if (know_hp) {
+            size_t o = 0; t[0] = 0;
+            for (int j = 0; j < gr[k].n; j++)
+                o += (size_t)snprintf(t + o, sizeof t - o, "%s%s%d/%d", j ? "   " : "HP ", gr[k].n > 1 ? (char[]){ (char)('A' + j), ' ', 0 } : "", gr[k].hp[j], gr[k].maxhp[j]);
+            if (gr[k].maxmp) snprintf(t + o, sizeof t - o, "   MP %d/%d", gr[k].mp, gr[k].maxmp);
+            y = line(pad, y, tw, sp, WHITE, t);
+        }
+        if (know_el) {
+            const uint8_t* r = mo->res; int any = 0;
+            res_line(t, sizeof t, "Weak ", r, 0, 6, 0); if (t[0]) { y = line(pad, y, tw, sp, WEAK, t); any = 1; }
+            res_line(t, sizeof t, "Resists ", r, 0, 6, 1); if (t[0]) { y = line(pad, y, tw, sp, RESIST, t); any = 1; }
+            res_line(t, sizeof t, "Immune: ", r, 0, 6, 2); if (t[0]) { y = line(pad, y, tw, sp, IMMUNE, t); any = 1; }
+            if (!any) y = line(pad, y, tw, sp, GREY, "Elements: no weakness or resistance");
+        }
+        if (know_st) {
+            const uint8_t* r = mo->res; int any = 0;
+            res_line(t, sizeof t, "Status, vulnerable ", r, 7, N_RES - 1, 0); if (t[0]) { y = line(pad, y, tw, sp, WEAK, t); any = 1; }
+            res_line(t, sizeof t, "Status, resists ", r, 7, N_RES - 1, 1); if (t[0]) { y = line(pad, y, tw, sp, RESIST, t); any = 1; }
+            res_line(t, sizeof t, "Status, immune: ", r, 7, N_RES - 1, 2); if (t[0]) { y = line(pad, y, tw, sp, IMMUNE, t); any = 1; }
+            if (!any) y = line(pad, y, tw, sp, GREY, "Status effects: no resistance");
+        }
+        if (!know_st) {
+            snprintf(t, sizeof t, "Defeated %d of %d times: more to learn", d, need);
+            y = line(pad, y, tw, sp, GREY, t);
+        }
+        (void)lh;
+    }
+    int ph = y + pad; if (ph > maxh) ph = maxh;
+    /* the frame, then the layer cut to its height (rows are LW wide, so the first ph rows are it) */
+    for (int i = 0; i < pw; i++) { g_rgb[i] = EDGE; g_a[i] = 230; g_rgb[(ph - 1) * LW + i] = EDGE; g_a[(ph - 1) * LW + i] = 230; }
+    for (int j = 0; j < ph; j++) { g_rgb[j * LW] = EDGE; g_a[j * LW] = 230; g_rgb[j * LW + pw - 1] = EDGE; g_a[j * LW + pw - 1] = 230; }
+    for (int i = 0; i < pw * ph; i++) {
+        uint32_t c = g_rgb[i];
+        g_out[i * 4] = (uint8_t)(c >> 16); g_out[i * 4 + 1] = (uint8_t)(c >> 8); g_out[i * 4 + 2] = (uint8_t)c; g_out[i * 4 + 3] = g_a[i];
+    }
+    LH = ph;
+    g_rect[0] = ww - m - pw; g_rect[1] = m; g_rect[2] = pw; g_rect[3] = ph;
+    memcpy(rect, g_rect, sizeof g_rect);
+    strcpy(g_sig, sig); g_shown = 1;
+    return g_out;
+}
+
+void enemy_info_layer_size(int* w, int* h) { *w = LW; *h = LH; }
+
+/* Tests (DQIX_ENEMYINFO=1): what the panel would say, as text, once a second while a battle runs. */
+void enemy_info_log(void) {
+    static int on = -1; static int tick;
+    if (on < 0) on = getenv("DQIX_ENEMYINFO") != NULL;
+    if (!on || ++tick % 60 || !g_rom || !(overlays_loaded_mask() & 1) || !valid(r32(GAMESTATE + 8))) return;
+    load(g_fw_language);
+    if (!g_mon) return;
+    Group gr[8]; int ng = collect(gr, 8);
+    for (int k = 0; k < ng; k++) {
+        const Mon* mo = gr[k].id < MAX_ID ? &g_mon[gr[k].id] : NULL;
+        char w[256], r[256], i[256], sw[256], sr[256], si[256];
+        if (!mo) continue;
+        res_line(w, sizeof w, "weak ", mo->res, 0, 6, 0); res_line(r, sizeof r, "resists ", mo->res, 0, 6, 1); res_line(i, sizeof i, "immune ", mo->res, 0, 6, 2);
+        res_line(sw, sizeof sw, "s-weak ", mo->res, 7, N_RES - 1, 0); res_line(sr, sizeof sr, "s-resists ", mo->res, 7, N_RES - 1, 1); res_line(si, sizeof si, "s-immune ", mo->res, 7, N_RES - 1, 2);
+        fprintf(stderr, "enemyinfo f%llu id %d \"%s\" x%d HP %d/%d defeated %d list %d | %s | %s | %s | %s | %s | %s\n", (unsigned long long)g_frame,
+                gr[k].id, mo->name, gr[k].n, gr[k].hp[0], gr[k].maxhp[0], defeats(gr[k].id), mo->list, w, r, i, sw, sr, si);
+    }
+}

@@ -39,6 +39,7 @@
 #include "discord.h"
 #include "music.h"
 #include "transmog.h"
+#include "enemy_info.h"
 #include "cheats.h"
 #define DISCORD_INVITE "https://discord.gg/CczgRv36NK"                   /* the players' Discord server (Help > Join the Discord) */
 #include "text_hd.h"
@@ -77,6 +78,7 @@ static int g_discord = 1;                                         /* Modern > Sh
 static int g_tex_pack = 1, g_tex_up = 0, g_tex_dump = 0;           /* Mods (gl_render.c) */
 static int g_mus_pack = 1, g_mus_names = 0, g_mus_vol = 70;      /* Mods: music packs (music.c) */
 static int g_transmog = 1;                                        /* Mods: transmog (transmog.c, transmog.ini) */
+static int g_enemy_info = 1, g_enemy_info_defeats = 1;            /* Mods: enemy info in battles (enemy_info.c) */
 static int g_hd_text = 0;                                            /* Enhanced: the game's letters redrawn at full resolution (text_hd.h) */
 static int g_res_auto = 0;                                        /* 3D resolution: as sharp as the screen shows it (else g_scale3d; a new install: 4x, v34.2) */
 static int g_small_opacity = 50;                                  /* widescreen: how solid the small screen over the field is (O), % */
@@ -766,6 +768,8 @@ static void settings_load(void) {
         else if (!strcmp(key, "texture_packs")) g_tex_pack = atoi(val) != 0;
         else if (!strcmp(key, "music_packs")) g_mus_pack = atoi(val) != 0;
         else if (!strcmp(key, "transmog")) g_transmog = atoi(val) != 0;
+        else if (!strcmp(key, "enemy_info")) g_enemy_info = atoi(val) != 0;
+        else if (!strcmp(key, "enemy_info_defeats")) { g_enemy_info_defeats = atoi(val); if (g_enemy_info_defeats < 1) g_enemy_info_defeats = 1; }
         else if (!strcmp(key, "music_song_names")) g_mus_names = atoi(val) != 0;
         else if (!strcmp(key, "music_pack_volume")) { int v = atoi(val); if (v >= 0 && v <= 200) g_mus_vol = v; }
         else if (!strcmp(key, "discord")) g_discord = atoi(val) != 0;
@@ -848,6 +852,9 @@ static void settings_save(void) {
     fprintf(f, "music_packs = %d\n", g_mus_pack);
     fprintf(f, "# Mods: transmog (characters look as if they wore the equipment chosen in transmog.ini): 0 or 1\n");
     fprintf(f, "transmog = %d\n", g_transmog);
+    fprintf(f, "# Mods: enemy info in battles (HP, weaknesses, resistances): 0 or 1; enemy_info_defeats: how many\n"
+               "# defeats of a monster show all of it (HP and MP after a quarter, the elements after half)\n");
+    fprintf(f, "enemy_info = %d\nenemy_info_defeats = %d\n", g_enemy_info, g_enemy_info_defeats);
     fprintf(f, "# Mods: a notice with each song's name as it starts (to find which file replaces it): 0 or 1\n");
     fprintf(f, "music_song_names = %d\n", g_mus_names);
     fprintf(f, "# Mods: how loud the recordings are against the game's sounds, in %% (0 to 200)\n");
@@ -1158,6 +1165,7 @@ void frontend_init(int argc, char** argv) {
     wireless_apply(1);                                          /* read by firmware_init */
     if (!g_headless) { music_set_volume(g_mus_vol); music_enable(g_mus_pack); }   /* music packs (music.c; off in replays and sessions) */
     if (!g_headless) { transmog_load("transmog.ini"); transmog_enable(g_transmog); }   /* transmog (transmog.c; off in replays and sessions) */
+    enemy_info_set(g_enemy_info, g_enemy_info_defeats);         /* Mods: enemy info in battles */
     cheats_load("cheats.ini"); cheats_block(g_headless);        /* the Cheats menu (cheats.c; off in replays and sessions) */
     if (g_opt.dlc) backup_unlock_dlc();                        /* before the game reads the save */
     if (getenv("DQIX_MODE")) g_classic = strcmp(getenv("DQIX_MODE"), "enhanced") != 0;   /* tests */
@@ -2224,6 +2232,11 @@ static void present_gl(void) {
         if (m) gl_set_overlay(m, w, h);
         v.overlay = 1;
     }
+    {   /* Mods: the enemy info panel during battles */
+        int r[4]; const uint8_t* e = enemy_info_draw(w, h, r);
+        if (e) { int lw, lh; enemy_info_layer_size(&lw, &lh); gl_set_info(e, lw, lh); }
+        for (int i = 0; i < 4; i++) v.info[i] = (float)r[i];
+    }
     {   /* playing together: the chat box (not in screenshots or reports: those draw again without it) */
         int r[4]; const uint8_t* c = chat_draw(w, h, r);
         if (c) { int lw, lh; chat_layer_size(&lw, &lh); gl_set_chat(c, lw, lh); }
@@ -2344,6 +2357,7 @@ static void menu_sync(void) {
     for (int i = MI_TEXPACK; i <= MI_TEXFOLDER; i++) menu_enable(i, g_gl != 0);
     menu_check(MI_MUSPACK, g_mus_pack); menu_check(MI_MUSNAMES, g_mus_names);
     menu_check(MI_TRANSMOG, g_transmog);
+    menu_check(MI_ENEMYINFO, g_enemy_info);
     for (int i = MI_CH_FIRST; i <= MI_CH_LAST; i++) { menu_check(i, cheats_checked(i)); menu_enable(i, cheats_available() || i == MI_CH_HELP); }
     menu_check(MI_SOFT_SHADOWS, g_gl_soft_alpha != 0); menu_enable(MI_SOFT_SHADOWS, g_gl && !g_classic);
     menu_check(MI_SMOOTH_SHADE, g_gl_soft_shade != 0); menu_enable(MI_SMOOTH_SHADE, g_gl && !g_classic);
@@ -3564,6 +3578,11 @@ static void do_action(int id) {
         transmog_refresh();
         notice(g_transmog ? "Transmog on" : "Transmog off");
         break;
+    case MI_ENEMYINFO:
+        g_enemy_info = !g_enemy_info;
+        enemy_info_set(g_enemy_info, g_enemy_info_defeats);
+        notice(g_enemy_info ? "Enemy info on: shown in battles" : "Enemy info off");
+        break;
     case MI_TMEDIT:                                              /* adds the party's names and what they wear, then opens it */
         transmog_load(NULL);                                     /* what is in the file first: edits not reloaded yet stay */
         transmog_save();
@@ -3601,6 +3620,10 @@ static void do_action(int id) {
             "Export the game's songs writes each as a WAV file (with its loop) to music\\export, to hear which is which; "
             "a WAV with a loop works in the music folder too. "
             "music_pack_volume in settings.ini sets how loud they are. While playing together (Wireless) the game's own music plays.\n\n"
+            "Enemy info in battles: a panel in the top right corner with each enemy's HP and MP, its weaknesses and resistances to the "
+            "elements (fire, ice, wind, blast, earth, dark, light) and to status effects. You learn them by defeating that monster: "
+            "enemy_info_defeats in settings.ini is how many defeats show all of it (HP and MP after a quarter, the elements after half). "
+            "100% is as usual: +25% means it takes a quarter more, 50% that it resists half, immune that nothing works.\n\n"
             "Transmog: a character looks as if they wore other equipment, while what they really wear (and every number) stays the same. "
             "Choose the looks opens transmog.ini with each character you have met, a line per slot and what is worn there; "
             "replace \"worn\" with an item's number (Item numbers for transmog lists them all, from your game), "

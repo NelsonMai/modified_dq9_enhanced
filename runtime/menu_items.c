@@ -187,6 +187,8 @@ const MenuItem g_menu_items[] = {
         IT(MI_TMRELOAD, "Reload transmog.in&i", NULL),
         IT(MI_TMITEMS, "Item &numbers for transmog (transmog_items.txt)...", NULL),
         SEP,
+        IT(MI_ENEMYINFO, "&Enemy info in battles: HP, weaknesses and resistances (learned by defeating them)", NULL),
+        SEP,
         IT(MI_MODS_HELP, "&What is this?", NULL),
     END,
     SUB("&Cheats"),                                       /* (cheats.c: the USA version) */
