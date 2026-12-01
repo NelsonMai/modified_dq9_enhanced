@@ -49,6 +49,16 @@ the DS's screen.
 </tr>
 <tr><td colspan="2">Exploring: the field fills the screen, the map stays in the top left, and the game's own windows move right, clear of it.</td></tr>
 <tr>
+<td><img src="docs/images/ds-5.jpg" alt="Equip on the DS screens"></td>
+<td><img src="docs/images/enhanced-5.jpg" alt="Equip in Dynamic Widescreen"></td>
+</tr>
+<tr><td colspan="2">Equip: the background fills the window, and the item's details are laid out down the left beside your hero.</td></tr>
+<tr>
+<td><img src="docs/images/ds-6.jpg" alt="The main menu on the DS screens"></td>
+<td><img src="docs/images/enhanced-6.jpg" alt="The main menu in Dynamic Widescreen"></td>
+</tr>
+<tr><td colspan="2">The main menu: both screens stacked in the middle, framed by custom artwork of the sky and the tower.</td></tr>
+<tr>
 <td><img src="docs/images/ds-3.jpg" alt="Choosing commands on the DS screens"></td>
 <td><img src="docs/images/enhanced-3.jpg" alt="Choosing commands in Dynamic Widescreen"></td>
 </tr>
@@ -259,11 +269,11 @@ If friends can't connect, the host's router didn't open the port by itself.
 Either forward TCP port 27900 to the host's PC, or all join a free virtual
 LAN (Tailscale, ZeroTier or Radmin VPN) and use the host's address there.
 
-**Chat**: while playing together (and in the lobby), a chat box sits at the
-bottom left with everyone's names. Click the line at its bottom to type
-(Enter sends), or press *Quick* for short messages like "Ready!" or "Wait for
-me!". The arrow folds it into a small tab that shows how many messages are
-new. Click a name to mute that player. With a controller: *Wireless > Play
+**Chat**: while playing together (and in the lobby), a chat tab sits at the
+bottom left: open it to see everyone's names and messages. Click the line at
+its bottom to type, and press Enter (or the arrow beside it) to send. The
+arrow at its top folds it back into the tab, which shows how many messages
+are new. Click a name to mute that player. With a controller: *Wireless > Play
 with friends far away > Chat*. Messages aren't saved anywhere, and they're
 never in bug reports or screenshots.
 
