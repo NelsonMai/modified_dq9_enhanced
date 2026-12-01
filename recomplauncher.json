@@ -27,7 +27,8 @@
     "{install}/game/dqix.sav",
     "{install}/game/save-backups",
     "{install}/game/settings.ini",
-    "{install}/game/controls.ini"
+    "{install}/game/controls.ini",
+    "{install}/game/enemy_info_learned.txt"
   ],
   "folders": {
     "saves": [{ "path": "{install}/game" }],
