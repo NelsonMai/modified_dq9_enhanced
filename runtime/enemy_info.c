@@ -283,30 +283,34 @@ const uint8_t* enemy_info_draw(int ww, int wh, int* rect) {
         snprintf(t, sizeof t, gr[k].n > 1 ? "%s  \xc3\x97%d" : "%s", mo && mo->name[0] ? mo->name : "?", gr[k].n);
         y = line(pad, y, tw, px, WHITE, t);
         if (!mo || !mo->have) { y = line(pad, y, tw, sp, GREY, "(not in the ROM's monster data)"); continue; }
-        if (!know_hp && !know_el && !know_st) {
-            snprintf(t, sizeof t, d ? "Defeated %d times: nothing known yet" : "Not defeated yet: nothing known", d);
-            y = line(pad, y, tw, sp, GREY, t); continue;
-        }
         if (know_hp) {
             size_t o = 0; t[0] = 0;
             for (int j = 0; j < gr[k].n; j++)
                 o += (size_t)snprintf(t + o, sizeof t - o, "%s%s%d/%d", j ? "   " : "HP ", gr[k].n > 1 ? (char[]){ (char)('A' + j), ' ', 0 } : "", gr[k].hp[j], gr[k].maxhp[j]);
             if (gr[k].maxmp) snprintf(t + o, sizeof t - o, "     MP %d/%d", gr[k].mp, gr[k].maxmp);
             y = line(pad, y, tw, sp, SOFT, t);
+        } else {                                                /* not learned yet: the same line with ? */
+            size_t o = 0; t[0] = 0;
+            for (int j = 0; j < gr[k].n; j++)
+                o += (size_t)snprintf(t + o, sizeof t - o, "%s%s?/?", j ? "   " : "HP ", gr[k].n > 1 ? (char[]){ (char)('A' + j), ' ', 0 } : "");
+            snprintf(t + o, sizeof t - o, "     MP ?/?");
+            y = line(pad, y, tw, sp, GREY, t);
         }
-        if (know_el) {                                          /* the elements: 7 cells in a fixed order */
+        {                                          /* the elements: 7 cells in a fixed order */
             int gap = (int)(px * 0.2f); if (gap < 2) gap = 2;
             int cw = (tw - 6 * gap) / 7, ch = (int)(cp * 2.5f);
             y += pad / 3;
             for (int e = 0; e < 7; e++) {
                 int v = mo->res[e], x = pad + e * (cw + gap);
                 uint32_t fg, bg; res_colors(v, &fg, &bg);
+                if (!know_el) { fg = 0x5E6788; bg = 0x121831; }  /* not learned yet: grey cells with ? */
                 fill(x, y, cw, ch, bg, 235);
                 fill(x, y, cw, 1, fg, 160); fill(x, y + ch - 1, cw, 1, fg, 160); fill(x, y, 1, ch, fg, 160); fill(x + cw - 1, y, 1, ch, fg, 160);
                 char nm[16]; snprintf(nm, sizeof nm, "%s", RES_NAME[e]);
                 while (strlen(nm) > 2 && text_width(cp, nm) > cw - 4) nm[strlen(nm) - 1] = 0;   /* too narrow: shortened */
                 text_draw(g_rgb, LW, LH, x + (cw - text_width(cp, nm)) / 2, y + (int)(cp * 0.15f), cp, fg, nm);
                 char vt[16]; res_value(v, vt, sizeof vt, 0);
+                if (!know_el) snprintf(vt, sizeof vt, "?");
                 text_draw(g_rgb, LW, LH, x + (cw - text_width(cp, vt)) / 2, y + (int)(cp * 1.25f), cp, fg, vt);
             }
             y += ch + pad / 2;
@@ -338,9 +342,14 @@ const uint8_t* enemy_info_draw(int ww, int wh, int* rect) {
                 any = 1;
             }
             if (!any) y = line(pad, y, tw, sp, GREY, "Status effects: no resistance");
+        } else {                                                /* not learned yet */
+            int lw = text_width(sp, "immune") + pad;
+            text_draw(g_rgb, LW, LH, pad, y, sp, GREY, "?");
+            y = line(pad + lw, y, tw - lw, sp, GREY, "Status effects: ?");
         }
         if (d < need) {
-            snprintf(t, sizeof t, "Defeated %d of %d times: more to learn", d, need);
+            if (d) snprintf(t, sizeof t, "Defeated %d of %d times: more to learn", d, need);
+            else snprintf(t, sizeof t, "Not defeated yet: defeat it %d time%s to learn about it", need, need == 1 ? "" : "s");
             y = line(pad, y, tw, cp, GREY, t);
         }
     }
