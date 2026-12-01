@@ -28,8 +28,9 @@
  *     (HP, MP, max HP, max MP).
  *   GameState + 0x75F0: the Defeated Monster List, a word a monster in the
  *     list's order: bits 0-9 how often it was defeated.
- *   0x02184290 (overlay 0, the battle): the battle menu; +0x1a8 its command
- *     cursor (0 Fight, 1 Examine, 2 Flee, 3 Misc.), +0x349 bit 0x40 while a
+ *   0x02184290 (overlay 0, the battle): the battle menu; +0x18c which menu
+ *     is open (4 Fight/Examine/Flee/Misc., 6 a character's actions, 9 the
+ *     spells, 16 the items), +0x1a8 its cursor (in menu 4: 1 Examine), +0x349 bit 0x40 while a
  *     battle message is open (Examine's among them). */
 #include <stdio.h>
 #include <stdlib.h>
@@ -115,7 +116,7 @@ static uint32_t r16(uint32_t a) { const uint8_t* p = ram(a); return (uint32_t)p[
 static int examining(void) {
     uint32_t m = r32(BATTLE_MENU);
     if (!valid(m)) return 0;
-    return ram(m + 0x1A8)[0] == 1 && (ram(m + 0x349)[0] & 0x40);
+    return ram(m + 0x18C)[0] == 4 && ram(m + 0x1A8)[0] == 1 && (ram(m + 0x349)[0] & 0x40);
 }
 
 /* ---------------------------------------------------------------- the ROM's monster data */
@@ -184,7 +185,7 @@ static const Words W_EN = {
     "Status effects: no resistance", "Status effects: ?", "Defeated %d of %d times: more to learn",
     "Not defeated yet: defeat it once to learn about it", "Not defeated yet: defeat it %d times to learn about it",
     "defeated %d",
-    "? %d more not tried on it yet", "Status effects: not tried on it yet", "HP/MP: defeated %d of %d times",
+    "Not tried yet: %s", "Status effects: not tried on it yet", "HP/MP: defeated %d of %d times",
 };
 static const Words W_DE = {
     { "Feuer", "Eis", "Wind", "Explos.", "Erde", "Dunkel", "Licht" },
@@ -193,7 +194,7 @@ static const Words W_DE = {
     "Statuseffekte: kein Widerstand", "Statuseffekte: ?", "%d von %d Mal besiegt: es gibt noch mehr zu erfahren",
     "Noch nicht besiegt: einmal besiegen, um mehr zu erfahren", "Noch nicht besiegt: %d-mal besiegen, um mehr zu erfahren",
     "%d\xc3\x97 besiegt",
-    "? %d weitere noch nicht ausprobiert", "Statuseffekte: noch nicht ausprobiert", "LP/MP: %d von %d Mal besiegt",
+    "Noch nicht ausprobiert: %s", "Statuseffekte: noch nicht ausprobiert", "LP/MP: %d von %d Mal besiegt",
 };
 static const Words W_FR = {
     { "Feu", "Glace", "Vent", "Explos.", "Terre", "T\xc3\xa9n\xc3\xa8" "b.", "Lumi\xc3\xa8re" },
@@ -202,7 +203,7 @@ static const Words W_FR = {
     "Alt\xc3\xa9rations : aucune r\xc3\xa9sistance", "Alt\xc3\xa9rations : ?", "Vaincu %d fois sur %d : il reste \xc3\xa0 apprendre",
     "Jamais vaincu : battez-le une fois pour en savoir plus", "Jamais vaincu : battez-le %d fois pour en savoir plus",
     "vaincu %d fois",
-    "? %d autres pas encore essay\xc3\xa9" "es", "Alt\xc3\xa9rations : pas encore essay\xc3\xa9" "es", "PV/PM : vaincu %d fois sur %d",
+    "Pas encore essay\xc3\xa9" "s : %s", "Alt\xc3\xa9rations : pas encore essay\xc3\xa9" "es", "PV/PM : vaincu %d fois sur %d",
 };
 static const Words W_ES = {
     { "Fuego", "Hielo", "Viento", "Explos.", "Tierra", "Oscur.", "Luz" },
@@ -211,7 +212,7 @@ static const Words W_ES = {
     "Estados: sin resistencia", "Estados: ?", "Derrotado %d de %d veces: a\xc3\xban queda por saber",
     "A\xc3\xban no derrotado: derr\xc3\xb3talo una vez para saber m\xc3\xa1s", "A\xc3\xban no derrotado: derr\xc3\xb3talo %d veces para saber m\xc3\xa1s",
     "derrotado %d veces",
-    "? %d m\xc3\xa1s a\xc3\xban sin probar", "Estados: a\xc3\xban sin probar", "PV/PM: derrotado %d de %d veces",
+    "A\xc3\xban sin probar: %s", "Estados: a\xc3\xban sin probar", "PV/PM: derrotado %d de %d veces",
 };
 static const Words W_IT = {
     { "Fuoco", "Ghiaccio", "Vento", "Esplos.", "Terra", "Oscur.", "Luce" },
@@ -220,7 +221,7 @@ static const Words W_IT = {
     "Stati: nessuna resistenza", "Stati: ?", "Sconfitto %d volte su %d: c'\xc3\xa8 altro da scoprire",
     "Mai sconfitto: sconfiggilo una volta per saperne di pi\xc3\xb9", "Mai sconfitto: sconfiggilo %d volte per saperne di pi\xc3\xb9",
     "sconfitto %d volte",
-    "? altri %d non ancora provati", "Stati: non ancora provati", "PV/PM: sconfitto %d volte su %d",
+    "Non ancora provati: %s", "Stati: non ancora provati", "PV/PM: sconfitto %d volte su %d",
 };
 /* g_mon_lang: 1 English, 2 French, 3 German, 4 Italian, 5 Spanish (the game's own numbers) */
 static const Words* words(void) {
@@ -513,15 +514,16 @@ const uint8_t* enemy_info_draw(int ww, int wh, int* rect) {
                 any = 1;
             }
             if (!any) y = line(pad, y, tw, sp, GREY, L->none);
-            if (g_use && n_known_st < n_st) {                   /* the ones not tried yet */
-                snprintf(t, sizeof t, L->untried, n_st - n_known_st);
-                y = line(pad, y, tw, sp, GREY, t);
-            }
-        } else if (g_use) {
+        }
+        if (g_use && n_known_st < n_st) {                       /* the ones not tried yet, by name */
             int lw = text_width(sp, "\xc3\x97" "0.25") + pad;
+            char names[400]; size_t o = 0; names[0] = 0;
+            for (int e = 8; e < N_RES && o < sizeof names - 40; e++)
+                if (RES_NAME[e] && !known[e]) o += (size_t)snprintf(names + o, sizeof names - o, "%s%s", o ? ", " : "", L->st[e]);
+            snprintf(t, sizeof t, L->untried, names);
             text_draw(g_rgb, LW, LH, pad, y, sp, GREY, "?");
-            y = line(pad + lw, y, tw - lw, sp, GREY, L->untried_all);
-        } else {                                                /* not learned yet */
+            y = line(pad + lw, y, tw - lw, sp, GREY, t);
+        } else if (!g_use && !know_st) {                        /* unlock = defeats: not learned yet */
             int lw = text_width(sp, "\xc3\x97" "0.25") + pad;
             text_draw(g_rgb, LW, LH, pad, y, sp, GREY, "?");
             y = line(pad + lw, y, tw - lw, sp, GREY, L->unknown);
