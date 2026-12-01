@@ -1,0 +1,15 @@
+/* Battle log (Mods > Battle log): the lines the game shows in battles, in order:
+ * the battle's last lines in a panel, and every battle in battle_log.txt. */
+#pragma once
+#include <stdint.h>
+
+void battle_log_set(int on);                /* kept and shown at all (Mods > Battle log) */
+/* battle_log.ini: how many lines the panel shows, whether battle_log.txt is written (in the
+ * ini's folder); written with the defaults if missing. */
+void battle_log_load(const char* path);
+const char* battle_log_file(void);          /* battle_log.txt's path */
+void battle_log_frame(void);                /* once a frame: reads the message being shown */
+/* Its layer for a window ww x wh: RGBA rows top-down, or NULL if unchanged; rect gets
+ * where it goes (x, y, w, h in window pixels; w 0: not shown). */
+const uint8_t* battle_log_draw(int ww, int wh, int* rect);
+void battle_log_layer_size(int* w, int* h);

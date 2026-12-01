@@ -40,6 +40,7 @@
 #include "music.h"
 #include "transmog.h"
 #include "enemy_info.h"
+#include "battle_log.h"
 #include "cheats.h"
 #define DISCORD_INVITE "https://discord.gg/CczgRv36NK"                   /* the players' Discord server (Help > Join the Discord) */
 #include "text_hd.h"
@@ -79,6 +80,7 @@ static int g_tex_pack = 1, g_tex_up = 0, g_tex_dump = 0;           /* Mods (gl_r
 static int g_mus_pack = 1, g_mus_names = 0, g_mus_vol = 70;      /* Mods: music packs (music.c) */
 static int g_transmog = 1;                                        /* Mods: transmog (transmog.c, transmog.ini) */
 static int g_enemy_info = 1;                                      /* Mods: enemy info in battles (enemy_info.c, enemy_info.ini) */
+static int g_battle_log = 1;                                      /* Mods: battle log (battle_log.c, battle_log.ini) */
 static int g_hd_text = 0;                                            /* Enhanced: the game's letters redrawn at full resolution (text_hd.h) */
 static int g_res_auto = 0;                                        /* 3D resolution: as sharp as the screen shows it (else g_scale3d; a new install: 4x, v34.2) */
 static int g_small_opacity = 50;                                  /* widescreen: how solid the small screen over the field is (O), % */
@@ -769,6 +771,7 @@ static void settings_load(void) {
         else if (!strcmp(key, "music_packs")) g_mus_pack = atoi(val) != 0;
         else if (!strcmp(key, "transmog")) g_transmog = atoi(val) != 0;
         else if (!strcmp(key, "enemy_info")) g_enemy_info = atoi(val) != 0;
+        else if (!strcmp(key, "battle_log")) g_battle_log = atoi(val) != 0;
         else if (!strcmp(key, "music_song_names")) g_mus_names = atoi(val) != 0;
         else if (!strcmp(key, "music_pack_volume")) { int v = atoi(val); if (v >= 0 && v <= 200) g_mus_vol = v; }
         else if (!strcmp(key, "discord")) g_discord = atoi(val) != 0;
@@ -853,6 +856,8 @@ static void settings_save(void) {
     fprintf(f, "transmog = %d\n", g_transmog);
     fprintf(f, "# Mods: enemy info in battles (HP, weaknesses, resistances; more in enemy_info.ini): 0 or 1\n");
     fprintf(f, "enemy_info = %d\n", g_enemy_info);
+    fprintf(f, "# Mods: battle log (the battle's lines in a panel and in battle_log.txt; more in battle_log.ini): 0 or 1\n");
+    fprintf(f, "battle_log = %d\n", g_battle_log);
     fprintf(f, "# Mods: a notice with each song's name as it starts (to find which file replaces it): 0 or 1\n");
     fprintf(f, "music_song_names = %d\n", g_mus_names);
     fprintf(f, "# Mods: how loud the recordings are against the game's sounds, in %% (0 to 200)\n");
@@ -1164,6 +1169,7 @@ void frontend_init(int argc, char** argv) {
     if (!g_headless) { music_set_volume(g_mus_vol); music_enable(g_mus_pack); }   /* music packs (music.c; off in replays and sessions) */
     if (!g_headless) { transmog_load("transmog.ini"); transmog_enable(g_transmog); }   /* transmog (transmog.c; off in replays and sessions) */
     enemy_info_load("enemy_info.ini"); enemy_info_set(g_enemy_info);   /* Mods: enemy info in battles */
+    battle_log_load("battle_log.ini"); battle_log_set(g_battle_log);   /* Mods: battle log */
     cheats_load("cheats.ini"); cheats_block(g_headless);        /* the Cheats menu (cheats.c; off in replays and sessions) */
     if (g_opt.dlc) backup_unlock_dlc();                        /* before the game reads the save */
     if (getenv("DQIX_MODE")) g_classic = strcmp(getenv("DQIX_MODE"), "enhanced") != 0;   /* tests */
@@ -2282,6 +2288,10 @@ static void present_gl(void) {
         int r[4]; const uint8_t* e = enemy_info_draw(w, h, r);
         if (e) { int lw, lh; enemy_info_layer_size(&lw, &lh); gl_set_info(e, lw, lh); }
         for (int i = 0; i < 4; i++) v.info[i] = (float)r[i];
+        int lr[4] = { 0, 0, 0, 0 };                             /* the battle log in the same corner, unless the enemy info is up */
+        const uint8_t* lg = r[2] > 0 ? NULL : battle_log_draw(w, h, lr);
+        if (lg) { int lw, lh; battle_log_layer_size(&lw, &lh); gl_set_log(lg, lw, lh); }
+        for (int i = 0; i < 4; i++) v.log[i] = (float)lr[i];
     }
     {   /* playing together: the chat box (not in screenshots or reports: those draw again without it) */
         int r[4]; const uint8_t* c = chat_draw(w, h, r);
@@ -2404,6 +2414,7 @@ static void menu_sync(void) {
     menu_check(MI_MUSPACK, g_mus_pack); menu_check(MI_MUSNAMES, g_mus_names);
     menu_check(MI_TRANSMOG, g_transmog);
     menu_check(MI_ENEMYINFO, g_enemy_info);
+    menu_check(MI_BATTLELOG, g_battle_log);
     for (int i = MI_CH_FIRST; i <= MI_CH_LAST; i++) { menu_check(i, cheats_checked(i)); menu_enable(i, cheats_available() || i == MI_CH_HELP); }
     menu_check(MI_SOFT_SHADOWS, g_gl_soft_alpha != 0); menu_enable(MI_SOFT_SHADOWS, g_gl && !g_classic);
     menu_check(MI_SMOOTH_SHADE, g_gl_soft_shade != 0); menu_enable(MI_SMOOTH_SHADE, g_gl && !g_classic);
@@ -3627,8 +3638,19 @@ static void do_action(int id) {
     case MI_ENEMYINFO:
         g_enemy_info = !g_enemy_info;
         enemy_info_load("enemy_info.ini"); enemy_info_set(g_enemy_info);
-        notice(g_enemy_info ? "Enemy info on: choose Examine in a battle (enemy_info.ini: how many defeats show what)" : "Enemy info off");
+        notice(g_enemy_info ? "Enemy info on: choose Examine in a battle (enemy_info.ini: how it learns)" : "Enemy info off");
         break;
+    case MI_BATTLELOG:
+        g_battle_log = !g_battle_log;
+        battle_log_load("battle_log.ini"); battle_log_set(g_battle_log);
+        notice(g_battle_log ? "Battle log on: the battle's lines in the top right corner and in battle_log.txt (battle_log.ini)" : "Battle log off");
+        break;
+    case MI_BLOGFILE: {
+        FILE* f = fopen(battle_log_file(), "a");                 /* (made if there's none yet, so it opens) */
+        if (f) fclose(f);
+        open_folder(battle_log_file());
+        break;
+    }
     case MI_TMEDIT:                                              /* adds the party's names and what they wear, then opens it */
         transmog_load(NULL);                                     /* what is in the file first: edits not reloaded yet stay */
         transmog_save();
@@ -3668,9 +3690,13 @@ static void do_action(int id) {
             "music_pack_volume in settings.ini sets how loud they are. While playing together (Wireless) the game's own music plays.\n\n"
             "Enemy info in battles: choose Examine in a battle, and a panel in the top right corner shows each enemy's HP and MP, its "
             "weaknesses and resistances to the elements (fire, ice, wind, blast, earth, dark, light) and to status effects. You learn "
-            "them by defeating that monster: enemy_info.ini (next to the game) sets how many defeats show the HP and MP, the elements "
-            "and the status effects, and show = always keeps the panel up for the whole battle. "
-            "100% is as usual: +25% means it takes a quarter more, 50% that it resists half, immune that nothing works.\n\n"
+            "each one by trying it on that monster (an attack, spell or skill of that element or effect, hit or resisted), for all "
+            "your save files (enemy_info_learned.txt); the HP and MP after 10 defeats. enemy_info.ini (next to the game) sets how "
+            "many tries and defeats it takes, unlock = defeats learns everything by defeats instead, and show = always keeps the "
+            "panel up for the whole battle. \xc3\x97" "1 is as usual: \xc3\x97" "1.5 means it takes half as much again, \xc3\x97" "0.5 half, \xc3\x97" "0 nothing.\n\n"
+            "Battle log: the lines the game shows in a battle, in order: the last ones in a panel in the top right corner (the enemy "
+            "info takes its place while Examine is open), and every battle in battle_log.txt (next to the game) with the date and time. "
+            "battle_log.ini sets how many lines the panel shows (0: none) and whether the file is written.\n\n"
             "Transmog: a character looks as if they wore other equipment, while what they really wear (and every number) stays the same. "
             "Choose the looks opens transmog.ini with each character you have met, a line per slot and what is worn there; "
             "replace \"worn\" with an item's number (Item numbers for transmog lists them all, from your game), "
@@ -4134,6 +4160,7 @@ void frontend_frame(void) {
         music_export_poll();
         const char* cm = cheats_frame();                       /* the cheats that work every frame; the enemies' HP, if chosen */
         if (cm && g_win) notice("%s", cm);
+        battle_log_frame();                                    /* Mods: battle log (every frame, also when frames aren't drawn) */
     }
     if (g_win) {
         const Uint8* ks = SDL_GetKeyboardState(NULL);
