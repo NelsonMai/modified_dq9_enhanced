@@ -3,7 +3,9 @@
  * status effects, while the battle's Examine message is open (or always, if
  * chosen). What it shows is learned: each element and status effect once it
  * has been tried on that monster (an attack, spell or skill of that element or
- * effect, which hit or was resisted; once is enough), per monster and kept for
+ * effect, which hit or was resisted; once is enough; an attack under an
+ * Armamentalist's Fource counts for its element; Eye for Trouble teaches one
+ * more at random), per monster and kept for
  * all save files in enemy_info_learned.txt; the HP and MP after 3 defeats (the
  * Defeated Monster List's count); its EXP and gold once defeated; each of its
  * two drops once it has dropped it (or the game's own list knows it: obtained
@@ -561,6 +563,60 @@ EFFECT(spooky, 21)   /* func_ov024_021e3d88 */
 EFFECT(dazzle, 9)   /* func_ov024_021e43e0 */
 EFFECT(whack, 11)   /* func_ov024_021e4604 */
 EFFECT(whack2, 11)   /* func_ov024_021e05fc */
+
+/* A monster's ID from its combatant number (r1/r2 of the battle's functions), 0 if not a monster. */
+static int monster_id(uint32_t idx) {
+    if (idx >= N_OBJ) return 0;
+    uint32_t o = r32(GAMESTATE + 8 + 4 * idx);
+    if (!valid(o)) return 0;
+    uint32_t fl = r16(o);
+    int id = (int)(r16(o + 2) & 0xFFF);
+    return (fl & 0x80) && !(fl & 0x800) && id > 0 && id < MAX_ID ? id : 0;
+}
+
+/* func_ov024_021e6a90, the damage code (hooked in cheats.c, wrap_damage, which calls this first): (battle,
+ * r1 attacker, r2 target, r3 the action's record).
+ * An attacker under an Armamentalist's Fource gives a non-elemental action (element 8, not actions 505 and
+ * 517) an element: the damage code reads the target's resistance bytes itself, not through res_factor
+ * (ov024 021e6fcc-021e71a8): Fire Fource fire, Frost Fource ice, Gale Fource wind and blast (the stronger),
+ * Funereal Fource earth and dark (the stronger), Life Fource light. The Fource: the attacker's stats
+ * ([object + 0x138]) +0x18 bit 0x80, its kind (1-5) in bits 9-11 of the halfword +0x22. Counts as trying
+ * those elements on the target. See dq9_rom_modding docs/code/battle.md. */
+void enemy_info_damage(const Cpu* c) {
+    uint32_t att = c->r[1], act = c->r[3];
+    int id = monster_id(c->r[2]);
+    if (id && att < N_OBJ && valid(act) && valid(act + 8)) {
+        uint32_t o = r32(GAMESTATE + 8 + 4 * att), st = valid(o) ? r32(o + 0x138) : 0;
+        uint32_t num = r32(act + 4) & 0xFFF;
+        if (st && valid(st + 0x22) && ((r32(act + 8) >> 22) & 0x1F) == 8 && num != 505 && num != 517
+            && (r32(st + 0x18) & 0x80)) {
+            static const int TYPES[6][2] = { { 0, 0 }, { 1, 0 }, { 2, 0 }, { 3, 4 }, { 5, 6 }, { 7, 0 } };
+            int kind = (int)((r16(st + 0x22) >> 9) & 7);
+            static int log = -1; if (log < 0) log = getenv("DQIX_ENEMYINFO") != NULL;
+            if (log) fprintf(stderr, "fource f%llu attacker %u kind %d target id %d action %u\n", (unsigned long long)g_frame, att, kind, id, num);
+            if (kind >= 1 && kind <= 5) for (int k = 0; k < 2; k++) if (TYPES[kind][k]) learn(id, TYPES[kind][k]);
+        }
+    }
+}
+
+/* func_ov024_021dfe9c (wrap.txt), Eye for Trouble (effect handler 45): (battle, r1 the user, r2 the target).
+ * It returns 0 if it did nothing. When it works the panel learns one more thing about that monster: one of
+ * its elements or status effects not known yet, chosen at random. (The game itself marks the monster for its
+ * Defeated Monster List; after the battle is won the list knows both drops, see list_word.) */
+void wrap_eye_orig(Cpu* c);
+void wrap_eye(Cpu* c) {
+    int id = monster_id(c->r[2]);
+    wrap_eye_orig(c);
+    if (!id || !c->r[0] || g_reveal_all) return;
+    int pool[N_RES], n = 0;
+    for (int e = 0; e < N_RES; e++) if (RES_NAME(e) && e != 7 && !tried(id, e + 1)) pool[n++] = e + 1;
+    static int log = -1; if (log < 0) log = getenv("DQIX_ENEMYINFO") != NULL;
+    if (log) fprintf(stderr, "eye f%llu target id %d unknown %d\n", (unsigned long long)g_frame, id, n);
+    if (!n) return;
+    uint32_t r = (uint32_t)(g_frame * 2654435761u) ^ (uint32_t)rand();
+    learn(id, pool[r % (uint32_t)n]);
+    if (log) fprintf(stderr, "eye learned type\n");
+}
 
 /* func_ov023_021f454c (wrap.txt): works out the battle's drops when it is won. Its object (r0) keeps
  * what it chose at +0x58D0, 6 bytes a drop (+0 the item, +2 bits 0-14 the monster, +4 which of the
