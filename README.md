@@ -1,3 +1,27 @@
+> **DQIX Enhanced with a free camera, enemy info, a battle log, and for modified ROMs too.** This is DQIX Enhanced v36.4
+> (sackchief/dqix-enhanced, commit 65fe2b5) with five additions, until they are part of DQIX Enhanced:
+> - **Presets > Free camera**: L and R turn the field camera everywhere and all the way round, L+R (or C) recentres it,
+>   and **Presets > Camera at its usual distance everywhere**: no zoom-outs in special places; with the free camera,
+>   the mouse wheel, the right stick up/down or E/R zoom (branch `free_camera` of NelsonMai/modified_dq9_enhanced).
+> - **Mods > Enemy info in battles**: choose Examine in a battle, and a panel shows each enemy's family, HP and MP, EXP
+>   and gold, its weaknesses and resistances to the elements (coloured cells) and to status effects (a row per strength),
+>   and its drops with their chance, in the game's language. Each element and status effect is learned by trying it on
+>   that monster once (hit or resisted; also a weapon's own element, an Armamentalist's Fource and the extra effects of
+>   attacks like Toxic Dagger and of weapons, like a knife's paralysis; Eye for Trouble teaches more), for all save files; HP, MP, EXP and gold after 3
+>   defeats; each drop once you got it (dropped or stolen) or used Eye for Trouble. What isn't learned yet shows
+>   as ?. `mods/enemy_info.ini` sets the defeats and how many unknowns Eye for Trouble reveals, and `reveal_all = 1` (a cheat, off by default) shows everything at
+>   once; what was learned is in `mods/enemy_info_learned.txt` (branch `enemy_info`).
+> - **Mods > Battle log** (off by default): the current battle's lines, in order, in a panel in the top right corner;
+>   `mods/battle_log.ini` sets how many, and `keep_file = 1` also keeps every battle in `mods/battle_log.txt`
+>   (branch `enemy_info`). The mods' files of earlier versions, next to the game, are moved into `mods/` by themselves.
+> - **Modified ROMs (ROM hacks)**: the changes of [sackchief/dqix-enhanced#55](https://github.com/sackchief/dqix-enhanced/pull/55):
+>   hacks that add code blocks of their own, European hacks, up to 0.5% of changed calls allowed (listed in
+>   `build/region/mismatches.txt`), calls into a hack's code compiled (branch `modified-roms`).
+> - **Linux fixes** (also the Steam Deck): built with BUILD.sh's own build tools, the game uses the system's graphics
+>   drivers, not the build tools' copies (no software rendering, no black screen in Steam's Game Mode;
+>   [#72](https://github.com/sackchief/dqix-enhanced/issues/72)); Steam's on-screen keyboard no longer comes up by itself;
+>   the menu's "open" entries (transmog.ini, folders) find their files (branch `linux_fixes`).
+
 # DQIX Enhanced
 
 [![Join the Discord](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fdiscord.com%2Fapi%2Fv10%2Finvites%2FCczgRv36NK%3Fwith_counts%3Dtrue&query=%24.approximate_member_count&label=Discord&suffix=%20members&logo=discord&logoColor=white&color=5865F2&style=for-the-badge)](https://discord.gg/CczgRv36NK)
