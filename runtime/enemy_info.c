@@ -803,10 +803,11 @@ const uint8_t* enemy_info_draw(int ww, int wh, int* rect) {
     }
     if (g_shown && !strcmp(sig, g_sig)) { memcpy(rect, g_rect, sizeof g_rect); return NULL; }
 
-    /* A card a kind of monster, in a grid in the middle of the window: 1 or 2 side by side, 2 x 2 for 3-4
-     * kinds, 3 x 2 for 5-6 (7-8: 3 x 3); the legend once, in a strip across the top. If it is too tall for the
+    /* A card a kind of monster, from the window's top right corner: columns of two, the first card in the
+     * corner and the second under it, the third left of the first and the fourth under that, ... (1-2 kinds:
+     * one column, 3-4: two, 5-6: three); the legend once, in a strip across the top. If it is too tall for the
      * window, everything again a little smaller. */
-    int cols = ng <= 2 ? ng : ng <= 4 ? 2 : 3;
+    int cols = (ng + 1) / 2, rows = ng < 2 ? ng : 2;
     const uint32_t BG = 0x0E1428, EDGE = 0x5A6CA8, WHITE = 0xFFFFFF, GREY = 0x9AA3BE, SOFT = 0xC8CEE0;
     float px = wh * 0.026f; if (px < 15) px = 15; if (px > 30) px = 30;
     int W = 0, H = 0, m = 0;
@@ -825,11 +826,14 @@ const uint8_t* enemy_info_draw(int ww, int wh, int* rect) {
     frame(0, 0, W, y, EDGE);
     fill(0, y, W, maxh - y, 0, 0);
     int ry = y + gapc, over = 0;
-    for (int r0 = 0; r0 < ng; r0 += cols) {                     /* a row of cards */
+    for (int row = 0; row < rows; row++) {                      /* a row of cards: card c * 2 + row in column c */
         int bottom = ry;
-        for (int k = r0; k < ng && k < r0 + cols; k++) fill((k - r0) * (pw + gapc), ry, pw, maxh - ry, BG, 210);
-        for (int k = r0; k < ng && k < r0 + cols; k++) {
-        int X = (k - r0) * (pw + gapc) + pad;                  /* the card's text starts here */
+        #define CARD_X(c) (W - ((c) + 1) * pw - (c) * gapc)     /* column c, counted from the right */
+        for (int c = 0; c < cols; c++) if (c * 2 + row < ng) fill(CARD_X(c), ry, pw, maxh - ry, BG, 210);
+        for (int c = 0; c < cols; c++) {
+        int k = c * 2 + row;
+        if (k >= ng) continue;
+        int X = CARD_X(c) + pad;                                /* the card's text starts here */
         y = ry;
         const Mon* mo = gr[k].id < MAX_ID ? &g_mon[gr[k].id] : NULL;
         int d = defeats(gr[k].id);
@@ -858,7 +862,7 @@ const uint8_t* enemy_info_draw(int ww, int wh, int* rect) {
                 if (fam) y = line(X, y, tw, cp, GREY, fam);
             }
         }
-        if (!mo || !mo->have) { y = line(X, y, tw, sp, GREY, "(not in the ROM's monster data)"); continue; }
+        if (!mo || !mo->have) { y = line(X, y, tw, sp, GREY, "(not in the ROM's monster data)"); if (y + pad > bottom) bottom = y + pad; continue; }
         if (know_hp) {
             size_t o = 0; t[0] = 0;
             for (int j = 0; j < gr[k].n; j++)
@@ -973,7 +977,8 @@ const uint8_t* enemy_info_draw(int ww, int wh, int* rect) {
             if (y + pad > bottom) bottom = y + pad;
         }
         if (bottom > maxh) { bottom = maxh; over = 1; }
-        for (int k = r0; k < ng && k < r0 + cols; k++) frame((k - r0) * (pw + gapc), ry, pw, bottom - ry, EDGE);
+        for (int c = 0; c < cols; c++) if (c * 2 + row < ng) frame(CARD_X(c), ry, pw, bottom - ry, EDGE);
+        #undef CARD_X
         if (bottom < maxh) fill(0, bottom, W, maxh - bottom, 0, 0);
         H = bottom;
         ry = bottom + gapc;
@@ -985,7 +990,8 @@ const uint8_t* enemy_info_draw(int ww, int wh, int* rect) {
         g_out[i * 4] = (uint8_t)(c >> 16); g_out[i * 4 + 1] = (uint8_t)(c >> 8); g_out[i * 4 + 2] = (uint8_t)c; g_out[i * 4 + 3] = g_a[i];
     }
     LH = H;
-    g_rect[0] = (ww - W) / 2; g_rect[1] = (wh - H) / 2; g_rect[2] = W; g_rect[3] = H;
+    g_rect[0] = ww - m - W; if (g_rect[0] < 0) g_rect[0] = 0;   /* in the top right corner */
+    g_rect[1] = m; g_rect[2] = W; g_rect[3] = H;
     memcpy(rect, g_rect, sizeof g_rect);
     strcpy(g_sig, sig); g_shown = 1;
     return g_out;
