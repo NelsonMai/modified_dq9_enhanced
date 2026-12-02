@@ -5,8 +5,8 @@
  * has been tried on that monster (an attack, spell or skill of that element or
  * effect, which hit or was resisted), counted per monster and kept for all save
  * files in enemy_info_learned.txt; the HP and MP after 3 defeats (the Defeated
- * Monster List's count). enemy_info.ini sets how many; it also keeps a place
- * for a cheat that shows everything at once (reveal_all, not made yet).
+ * Monster List's count). enemy_info.ini sets how many; reveal_all = 1 (a
+ * cheat, off by default) shows everything at once, without trying or defeats.
  * Nothing about the monsters is kept in this project: everything comes from
  * the player's ROM and the game's memory.
  *
@@ -48,6 +48,7 @@ uint64_t overlays_loaded_mask(void);          /* dispatch.c: bit n = overlay n i
 static int g_on = 1;
 static int g_need_hp = 3, g_always;                                  /* enemy_info.ini: defeats for HP and MP */
 static int g_use_el = 1, g_use_st = 1;                               /* how many tries teach a resistance */
+static int g_reveal_all;                                             /* the cheat: everything shown at once */
 static char g_learned_path[1024] = "enemy_info_learned.txt";
 
 void enemy_info_set(int on) { g_on = on; }
@@ -62,10 +63,11 @@ static const char* const INI_TEXT =
     "defeats_hp_mp = %d\n"
     "# When it shows: examine (while the battle's Examine message is open) or always (the whole battle)\n"
     "show = %s\n"
-    "# Planned, not in this version yet: a cheat that shows every resistance at once, without trying\n"
-    "# reveal_all = 1\n"
+    "# Cheat: show every monster's resistances, HP and MP at once, without trying or defeats: 1 or 0\n"
+    "# (what was tried stays counted; set it back to 0 and the panel shows only that again)\n"
+    "reveal_all = %d\n"
     "# (this file's version, for updates of the defaults)\n"
-    "version = 3\n";
+    "version = 4\n";
 
 static void learned_load(void);
 static void learned_save(void);
@@ -80,7 +82,7 @@ void enemy_info_load(const char* path) {
     FILE* f = fopen(path, "r");
     if (!f) {                                                   /* not there yet: write it with the defaults */
         f = fopen(path, "w");
-        if (f) { fprintf(f, INI_TEXT, g_use_el, g_use_st, g_need_hp, g_always ? "always" : "examine"); fclose(f); }
+        if (f) { fprintf(f, INI_TEXT, g_use_el, g_use_st, g_need_hp, g_always ? "always" : "examine", g_reveal_all); fclose(f); }
         learned_load();
         return;
     }
@@ -96,13 +98,14 @@ void enemy_info_load(const char* path) {
         else if (!strcmp(key, "uses_elements")) g_use_el = v ? v : 1;
         else if (!strcmp(key, "uses_status")) g_use_st = v ? v : 1;
         else if (!strcmp(key, "version")) version = v;
+        else if (!strcmp(key, "reveal_all")) g_reveal_all = v != 0;
     }
     fclose(f);
     g_need_hp = hp;
-    if (version < 3) {                         /* an older file: written again in this version's form */
-        if (!has_unlock || (version < 2 && hp == 10)) g_need_hp = 3;   /* (the defeat version's 1, the old default 10: now 3) */
+    if (version < 4) {                         /* an older file: written again in this version's form */
+        if (version < 3 && (!has_unlock || (version < 2 && hp == 10))) g_need_hp = 3;   /* (the defeat version's 1, the old default 10: now 3) */
         f = fopen(path, "w");
-        if (f) { fprintf(f, INI_TEXT, g_use_el, g_use_st, g_need_hp, g_always ? "always" : "examine"); fclose(f); }
+        if (f) { fprintf(f, INI_TEXT, g_use_el, g_use_st, g_need_hp, g_always ? "always" : "examine", g_reveal_all); fclose(f); }
     }
     learned_load();
 }
@@ -527,7 +530,7 @@ const uint8_t* enemy_info_draw(int ww, int wh, int* rect) {
     if (!ng) { g_shown = 0; return NULL; }
 
     /* what it would show: if nothing changed (nor the window's size), the old layer stays */
-    char sig[2048]; size_t so = (size_t)snprintf(sig, sizeof sig, "%d %d %d %d %d|", ww, wh, g_need_hp, g_use_el, g_use_st);
+    char sig[2048]; size_t so = (size_t)snprintf(sig, sizeof sig, "%d %d %d %d %d %d|", ww, wh, g_need_hp, g_use_el, g_use_st, g_reveal_all);
     for (int k = 0; k < ng && so < sizeof sig - 64; k++) {
         so += (size_t)snprintf(sig + so, sizeof sig - so, "%d:%d:%d:%d:", gr[k].id, defeats(gr[k].id), gr[k].mp, gr[k].n);
         for (int t = 1; t < N_TYPE && so < sizeof sig - 4; t++) sig[so++] = tried(gr[k].id, t) >= (t <= 8 ? g_use_el : g_use_st) ? '1' : '0';
@@ -549,11 +552,11 @@ const uint8_t* enemy_info_draw(int ww, int wh, int* rect) {
     for (int k = 0; k < ng && y < maxh - (int)(px * 2); k++) {
         const Mon* mo = gr[k].id < MAX_ID ? &g_mon[gr[k].id] : NULL;
         int d = defeats(gr[k].id);
-        int know_hp = d >= g_need_hp, need = g_need_hp;
+        int know_hp = g_reveal_all || d >= g_need_hp, need = g_need_hp;
         /* each element and status effect by itself, once tried (known[] by resistance byte) */
         int known[N_RES], n_known_st = 0, n_st = 0;
         for (int e = 0; e < N_RES; e++) {
-            known[e] = tried(gr[k].id, e + 1) >= (e < 8 ? g_use_el : g_use_st);
+            known[e] = g_reveal_all || tried(gr[k].id, e + 1) >= (e < 8 ? g_use_el : g_use_st);
             if (e >= 8 && RES_NAME(e)) { n_st++; n_known_st += known[e]; }
         }
         char t[512];
@@ -644,7 +647,7 @@ const uint8_t* enemy_info_draw(int ww, int wh, int* rect) {
             text_draw(g_rgb, LW, LH, pad, y, sp, GREY, "?");
             y = line(pad + lw, y, tw - lw, sp, GREY, t);
         }
-        if (d < need) { snprintf(t, sizeof t, L->hp_need, g_hpw, g_mpw, d, need); y = line(pad, y, tw, cp, GREY, t); }
+        if (!know_hp) { snprintf(t, sizeof t, L->hp_need, g_hpw, g_mpw, d, need); y = line(pad, y, tw, cp, GREY, t); }
     }
     int ph = y + pad; if (ph > maxh) ph = maxh;
     /* the frame, then the layer cut to its height (rows are LW wide, so the first ph rows are it) */
