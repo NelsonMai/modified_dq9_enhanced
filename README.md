@@ -166,7 +166,8 @@ together; every part can still be changed on its own)
   to the map's own angle where the DS keeps it fixed), here 1.25 times as
   fast; it also sets the zoom back to 100%. Inside a camera zone, where the
   game's recentring doesn't run, L+R swings the camera back to the zone's
-  own angle. **Cutscenes**: while a scene plays (the game's free-to-walk
+  own angle. On the keyboard, C does L+R in one key (Game > Controls:
+  "Camera back to the game's angle"). **Cutscenes**: while a scene plays (the game's free-to-walk
   byte 02109da4 is 2 and the next byte 1), L/R follow the game's own locks
   and the zoom doesn't change; once the scene's own camera takes over (the
   field camera stops), walls are drawn one-sided as on the DS, so a scene
@@ -193,7 +194,6 @@ together; every part can still be changed on its own)
   its own save file. Pick one and the game starts again with it; start a new
   adventure in an empty slot, copy one, or import a save from an emulator
   into a slot of its own.
-- Coming: a free camera (see the roadmap).
 
 **Multiplayer, from anywhere**
 - **Tag mode** (canvassing for guests) and **co-op** (visiting and inviting
@@ -265,6 +265,7 @@ folder. **Don't share the `game` or `build` folders**: they contain the game.
 | A / B / X / Y | X / Z / S / A | right / bottom / top / left button (by position, on any controller) |
 | L / R (turn the camera) | Q / W | shoulder buttons, or the right stick while walking |
 | (Free camera: closer / further) | E / R, mouse wheel | right stick up / down |
+| (Camera back to the game's angle: L+R) | C (or Q+W) | both shoulder buttons |
 | START / SELECT | Enter / Right Shift | Start / Back |
 | touch screen | left mouse button on the bottom screen | |
 
