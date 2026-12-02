@@ -3853,7 +3853,7 @@ static void do_action(int id) {
             "weaknesses and resistances to the elements (fire, ice, wind, blast, earth, dark, light) and to status effects. You learn "
             "each one by trying it on that monster (an attack, spell or skill of that element or effect, hit or resisted), for all "
             "your save files (enemy_info_learned.txt); the HP and MP after 3 defeats. enemy_info.ini (next to the game) sets how "
-            "many tries and defeats it takes, unlock = defeats learns everything by defeats instead, and show = always keeps the "
+            "many tries and defeats it takes, and show = always keeps the "
             "panel up for the whole battle. \xc3\x97" "1 is as usual: \xc3\x97" "1.5 means it takes half as much again, \xc3\x97" "0.5 half, \xc3\x97" "0 nothing.\n\n"
             "Battle log: the lines the game shows in the current battle, in order, the last ones in a panel in the top right corner "
             "(the enemy info takes its place while Examine is open). battle_log.ini sets how many lines the panel shows, and "
