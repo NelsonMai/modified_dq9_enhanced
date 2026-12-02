@@ -289,7 +289,7 @@ typedef struct {
     const char* count;                          /* the defeats, in each monster's top right corner */
     const char *untried, *hp_need;              /* the status effects not tried yet; HP/MP still to learn ("%s/%s": HP, MP) */
     const char* unknown_family;                 /* the family the game calls ??? (every boss) */
-    const char *drops, *always;                 /* the drops' label; a drop that always comes */
+    const char *drops, *pct; int dec_comma;     /* the drops' label; the percent sign as written; 8,3 or 8.3 */
 } Words;
 static const Words W_EN = {
     { "Fire", "Ice", "Wind", "Blast", "Earth", "Dark", "Light" },
@@ -299,7 +299,7 @@ static const Words W_EN = {
     "defeated %d",
     "Not tried yet: %s", "%s/%s: defeated %d of %d times",
     "Unknown",
-    "Drops:", "always",
+    "Drops:", "%", 0,
 };
 static const Words W_DE = {
     { "Feuer", "Eis", "Wind", "Explos.", "Erde", "Dunkel", "Licht" },
@@ -309,7 +309,7 @@ static const Words W_DE = {
     "%d\xc3\x97 besiegt",
     "Noch nicht ausprobiert: %s", "%s/%s: %d von %d Mal besiegt",
     "Unbekannt",
-    "Beute:", "immer",
+    "Beute:", "%", 1,
 };
 static const Words W_FR = {
     { "Feu", "Glace", "Vent", "Explos.", "Terre", "T\xc3\xa9n\xc3\xa8" "b.", "Lumi\xc3\xa8re" },
@@ -319,7 +319,7 @@ static const Words W_FR = {
     "vaincu %d fois",
     "Pas encore essay\xc3\xa9" "s : %s", "%s/%s : vaincu %d fois sur %d",
     "Inconnu",
-    "Butin :", "toujours",
+    "Butin :", "\xc2\xa0%", 1,
 };
 static const Words W_ES = {
     { "Fuego", "Hielo", "Viento", "Explos.", "Tierra", "Oscur.", "Luz" },
@@ -329,7 +329,7 @@ static const Words W_ES = {
     "derrotado %d veces",
     "A\xc3\xban sin probar: %s", "%s/%s: derrotado %d de %d veces",
     "Desconocido",
-    "Bot\xc3\xadn:", "siempre",
+    "Bot\xc3\xadn:", "%", 1,
 };
 static const Words W_IT = {
     { "Fuoco", "Ghiaccio", "Vento", "Esplos.", "Terra", "Oscur.", "Luce" },
@@ -339,7 +339,7 @@ static const Words W_IT = {
     "sconfitto %d volte",
     "Non ancora provati: %s", "%s/%s: sconfitto %d volte su %d",
     "Sconosciuto",
-    "Bottino:", "sempre",
+    "Bottino:", "%", 1,
 };
 /* g_mon_lang: 1 English, 2 French, 3 German, 4 Italian, 5 Spanish (the game's own numbers) */
 static const Words* words(void) {
@@ -729,7 +729,7 @@ const uint8_t* enemy_info_draw(int ww, int wh, int* rect) {
             text_draw(g_rgb, LW, LH, pad, y, sp, GREY, "?");
             y = line(pad + lw, y, tw - lw, sp, GREY, t);
         }
-        {   /* the drops: "Drops: Wing of bat (1/12), ? (1/16)": each by name once that monster has dropped it
+        {   /* the drops: "Drops: Wing of bat (8.3%), ? (2.1%)": each by name once that monster has dropped it
              * (reveal_all: all), every one with its chance */
             char dl[300]; size_t o = 0; int any = 0;
             for (int k2 = 0; k2 < 2; k2++) {
@@ -740,8 +740,14 @@ const uint8_t* enemy_info_draw(int ww, int wh, int* rect) {
                 int seen = g_reveal_all || tried(gr[k].id, DROP_SLOT + k2);
                 char ch[24];
                 if (!table) ch[0] = 0;
-                else if (g_chance[cl] == 1) snprintf(ch, sizeof ch, "%s", L->always);
-                else snprintf(ch, sizeof ch, "1/%u", (unsigned)g_chance[cl]);
+                else {                                          /* 1 in N as a percentage (100/N): 12.5%, 8.3%, 0.52% */
+                    double pc = 100.0 / (double)g_chance[cl];
+                    snprintf(ch, sizeof ch, pc >= 1 ? "%.1f" : "%.2f", pc);
+                    size_t cn = strlen(ch);
+                    if (cn > 2 && !strcmp(ch + cn - 2, ".0")) ch[cn -= 2] = 0;   /* (100, not 100.0) */
+                    if (L->dec_comma) for (char* q = ch; *q; q++) if (*q == '.') *q = ',';
+                    snprintf(ch + cn, sizeof ch - cn, "%s", L->pct);
+                }
                 const char* nm = seen && mo->dname[k2][0] ? mo->dname[k2] : "?";
                 if (ch[0]) o += (size_t)snprintf(dl + o, sizeof dl - o, "%s%s (%s)", o ? ", " : "", nm, ch);
                 else o += (size_t)snprintf(dl + o, sizeof dl - o, "%s%s", o ? ", " : "", nm);
