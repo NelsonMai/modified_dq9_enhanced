@@ -3874,7 +3874,7 @@ static void do_action(int id) {
             "Enemy info in battles: choose Examine in a battle, and a panel in the top right corner shows each enemy's HP and MP, its "
             "weaknesses and resistances to the elements (fire, ice, wind, blast, earth, dark, light) and to status effects. You learn "
             "each one by trying it on that monster (an attack, spell or skill of that element or effect, hit or resisted; an attack "
-            "under an Armamentalist's Fource counts for its element; Eye for Trouble teaches one more), for all "
+            "under an Armamentalist's Fource counts for its element, a weapon's own extra effects count too; Eye for Trouble teaches one more), for all "
             "your save files (mods/enemy_info_learned.txt); the HP and MP after 3 defeats; its EXP and gold once defeated; each of its two "
             "drops once you got it (dropped or stolen) or used Eye for Trouble on it, with its chance (as your ROM has it). "
             "mods/enemy_info.ini (in the mods folder next to the game) sets how "

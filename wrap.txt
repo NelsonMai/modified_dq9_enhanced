@@ -94,3 +94,6 @@ ov023 021f454c drops
 # about the monster). (The damage code above also tells the panel about an
 # Armamentalist's Fource: cheats.c's wrap_damage calls enemy_info_damage.)
 ov024 021dfe9c eye
+# Enemy info: a weapon's own extra effects after a hit (a knife that paralyses part
+# of the time...): they read the target's resistance bytes themselves
+ov024 021e4c04 weapon
