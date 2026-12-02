@@ -5,9 +5,9 @@
 #include <stdint.h>
 
 void enemy_info_set(int on);                /* shown at all (Mods > Enemy info in battles) */
-/* enemy_info.ini: how the panel learns (by trying or by defeats, and how many), and whether
- * it shows only while Examine is open; written with the defaults if missing. Also reads
- * enemy_info_learned.txt (what was tried on each monster) from the same folder. */
+/* enemy_info.ini (mods/ next to the game): the defeats before HP and MP show, whether it shows
+ * only while Examine is open, the reveal_all cheat; written with the defaults if missing. Also
+ * reads enemy_info_learned.txt (what is known of each monster) from the same folder. */
 void enemy_info_load(const char* path);
 /* Its layer for a window ww x wh: RGBA rows top-down, or NULL if unchanged; rect gets
  * where it goes (x, y, w, h in window pixels; w 0: not shown). */
