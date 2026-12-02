@@ -11,6 +11,9 @@ void enemy_info_set(int on);                /* shown at all (Mods > Enemy info i
 void enemy_info_load(const char* path);
 /* Its layer for a window ww x wh: RGBA rows top-down, or NULL if unchanged; rect gets
  * where it goes (x, y, w, h in window pixels; w 0: not shown). */
+/* The panel (in the top right corner) stays right of this x, in window pixels: the right edge of the
+ * small screen in the top left corner (widescreen), or of the left screen (side by side); 0: none. */
+void enemy_info_left(int x);
 const uint8_t* enemy_info_draw(int ww, int wh, int* rect);
 void enemy_info_layer_size(int* w, int* h);
 void enemy_info_frame(void);              /* once a frame: notes the drops of a battle just won */

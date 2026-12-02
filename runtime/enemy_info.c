@@ -770,6 +770,9 @@ static int line(int x, int y, int max_w, float px, uint32_t c, const char* s) {
     return y2;
 }
 
+static int g_left;                                          /* the panel stays right of this (enemy_info_left) */
+void enemy_info_left(int x) { g_left = x; }
+
 const uint8_t* enemy_info_draw(int ww, int wh, int* rect) {
     rect[0] = rect[1] = rect[2] = rect[3] = 0;
     {   /* what was tried, written down after the battle (no file written during one: it can take a frame's
@@ -792,7 +795,7 @@ const uint8_t* enemy_info_draw(int ww, int wh, int* rect) {
     if (!ng) { g_shown = 0; return NULL; }
 
     /* what it would show: if nothing changed (nor the window's size), the old layer stays */
-    char sig[2048]; size_t so = (size_t)snprintf(sig, sizeof sig, "%d %d %d %d|", ww, wh, g_need_hp, g_reveal_all);
+    char sig[2048]; size_t so = (size_t)snprintf(sig, sizeof sig, "%d %d %d %d %d|", ww, wh, g_left, g_need_hp, g_reveal_all);
     sync_list(gr, ng);
     for (int k = 0; k < ng && so < sizeof sig - 64; k++) {
         so += (size_t)snprintf(sig + so, sizeof sig - so, "%d:%u:%d:%d:", gr[k].id, (unsigned)list_word(gr[k].id), gr[k].mp, gr[k].n);
@@ -810,13 +813,18 @@ const uint8_t* enemy_info_draw(int ww, int wh, int* rect) {
     int cols = (ng + 1) / 2, rows = ng < 2 ? ng : 2;
     const uint32_t BG = 0x0E1428, EDGE = 0x5A6CA8, WHITE = 0xFFFFFF, GREY = 0x9AA3BE, SOFT = 0xC8CEE0;
     float px = wh * 0.026f; if (px < 15) px = 15; if (px > 30) px = 30;
+    {   /* as wide as the room right of the small screen (g_left): the cards narrower and their text smaller */
+        int left = g_left > 0 && g_left < ww - 150 ? g_left : 0;
+        float room = (float)(ww - left) - px * 1.6f;            /* (the margins: px * 0.8 each side) */
+        float fit = room / (cols * 21.0f + (cols - 1) * 0.5f);  /* a card px * 21 wide, px * 0.5 between them */
+        if (px > fit) px = fit;
+        if (px < 9) px = 9;
+    }
     int W = 0, H = 0, m = 0;
     for (int attempt = 0; attempt < 8; attempt++, px *= 0.9f) {
     float sp = px * 0.82f, cp = px * 0.72f;                    /* the smaller lines, the element cells */
     m = (int)(px * 0.8f); int pad = (int)(px * 0.6f), gapc = (int)(px * 0.5f);
     int pw = (int)(px * 21);                                    /* a card's width */
-    if (pw > (ww - 2 * m - (cols - 1) * gapc) / cols) pw = (ww - 2 * m - (cols - 1) * gapc) / cols;
-    if (pw < 220) pw = 220;
     W = cols * pw + (cols - 1) * gapc;
     int maxh = wh - 2 * m; if (maxh < 100) maxh = 100;
     if (!grow(W, maxh)) return NULL;

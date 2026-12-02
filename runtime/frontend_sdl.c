@@ -2355,6 +2355,16 @@ static void present_gl(void) {
         v.overlay = 1;
     }
     {   /* Mods: the enemy info panel during battles */
+        {   /* the panel stays right of a screen on the left of the window that isn't the whole width (the small
+             * screen in widescreen's top left corner, the left one side by side) */
+            int left = 0;
+            for (int i = 0; i < 2; i++) {
+                const float* q = i ? v.bot : v.top;
+                float x = v.ox + q[0] * v.sc, y = v.oy + q[1] * v.sc, qw = q[2] * v.sc;
+                if (qw > 1 && x < w * 0.25f && y < h * 0.5f && x + qw < w * 0.75f && (int)(x + qw) > left) left = (int)(x + qw);
+            }
+            enemy_info_left(left);
+        }
         int r[4]; const uint8_t* e = enemy_info_draw(w, h, r);
         if (e) { int lw, lh; enemy_info_layer_size(&lw, &lh); gl_set_info(e, lw, lh); }
         for (int i = 0; i < 4; i++) v.info[i] = (float)r[i];
