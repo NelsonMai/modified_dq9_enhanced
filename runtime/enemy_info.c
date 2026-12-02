@@ -32,8 +32,10 @@
  *     list's order: bits 0-9 how often it was defeated.
  *   0x02184290 (overlay 0, the battle): the battle menu; +0x18c which menu
  *     is open (4 Fight/Examine/Flee/Misc., 6 a character's actions, 9 the
- *     spells, 16 the items), +0x1a8 its cursor (in menu 4: 1 Examine), +0x349 bit 0x40 while a
- *     battle message is open (Examine's among them). */
+ *     spells, 16 the items; a target list also says 4), +0x1a8 its cursor
+ *     (in menu 4: 1 Examine), +0x346 1 while a list (spells, items,
+ *     targets) is open, +0x349 bit 0x40 while a battle message is open
+ *     (Examine's among them). */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -124,7 +126,8 @@ static uint32_t r16(uint32_t a) { const uint8_t* p = ram(a); return (uint32_t)p[
 static int examining(void) {
     uint32_t m = r32(BATTLE_MENU);
     if (!valid(m)) return 0;
-    return ram(m + 0x18C)[0] == 4 && ram(m + 0x1A8)[0] == 1 && (ram(m + 0x349)[0] & 0x40);
+    return ram(m + 0x18C)[0] == 4 && ram(m + 0x1A8)[0] == 1 && (ram(m + 0x349)[0] & 0x40)
+        && !ram(m + 0x346)[0];                                  /* (no list open: a target list is menu 4 too) */
 }
 
 /* ---------------------------------------------------------------- the ROM's monster data */
