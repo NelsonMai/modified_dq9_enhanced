@@ -3,7 +3,8 @@
  * status effects, while the battle's Examine message is open (or always, if
  * chosen). What it shows is learned: each element and status effect once it
  * has been tried on that monster (an attack, spell or skill of that element or
- * effect, which hit or was resisted; once is enough; an attack under an
+ * effect, which hit or was resisted; once is enough; a weapon's own extra
+ * effects too, and an attack under an
  * Armamentalist's Fource counts for its element; Eye for Trouble teaches one
  * more at random), per monster and kept for
  * all save files in enemy_info_learned.txt; the HP and MP after 3 defeats (the
@@ -572,6 +573,34 @@ static int monster_id(uint32_t idx) {
     uint32_t fl = r16(o);
     int id = (int)(r16(o + 2) & 0xFFF);
     return (fl & 0x80) && !(fl & 0x800) && id > 0 && id < MAX_ID ? id : 0;
+}
+
+/* func_ov024_021e4c04 (wrap.txt, "weapon"): a weapon's own extra effects after a hit, (battle, r1 attacker,
+ * r2 target, r3 the action's record), for the party (0-3) and an action whose +0x10 has bit 0x80000 (a
+ * normal attack). Each effect the attacker's weapon has (its character data, [object + 0x150]: a weapon
+ * equipped, +0x2ac above 0; the effects as bits of +0x2f4 and +0x2f8, the checks func_02085654 ...
+ * func_020857fc) reads the target's resistance byte itself and rolls: a knife that "paralyses part of the
+ * time" never reaches res_factor or the effect handlers. Counts as trying each of them on the target.
+ * See dq9_rom_modding docs/formats/monsters.md. */
+void wrap_weapon_orig(Cpu* c);
+void wrap_weapon(Cpu* c) {
+    uint32_t att = c->r[1], act = c->r[3];
+    int id = monster_id(c->r[2]);
+    if (id && att <= 3 && valid(act) && valid(act + 0x10) && (r32(act + 0x10) & 0x80000)) {
+        uint32_t o = r32(GAMESTATE + 8 + 4 * att), ch = valid(o) ? r32(o + 0x150) : 0;
+        if (ch && valid(ch + 0x2fc) && (int16_t)r16(ch + 0x2ac) > 0) {
+            static const struct { uint16_t off; uint8_t bit, type; } FX[] = {
+                { 0x2f4, 26, 9 }, { 0x2f4, 27, 10 }, { 0x2f4, 28, 11 }, { 0x2f4, 29, 13 }, { 0x2f4, 30, 14 },
+                { 0x2f4, 31, 15 }, { 0x2f8, 0, 16 }, { 0x2f8, 1, 17 }, { 0x2f8, 2, 18 }, { 0x2f8, 3, 19 } };
+            static int log = -1; if (log < 0) log = getenv("DQIX_ENEMYINFO") != NULL;
+            for (size_t k = 0; k < sizeof FX / sizeof FX[0]; k++)
+                if ((r32(ch + FX[k].off) >> FX[k].bit) & 1) {
+                    if (log) fprintf(stderr, "weaponfx f%llu attacker %u target id %d type %d\n", (unsigned long long)g_frame, att, id, FX[k].type);
+                    learn(id, FX[k].type);
+                }
+        }
+    }
+    wrap_weapon_orig(c);
 }
 
 /* func_ov024_021e6a90, the damage code (hooked in cheats.c, wrap_damage, which calls this first): (battle,
