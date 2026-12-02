@@ -3,10 +3,10 @@
  * status effects, while the battle's Examine message is open (or always, if
  * chosen). What it shows is learned: each element and status effect once it
  * has been tried on that monster (an attack, spell or skill of that element or
- * effect, which hit or was resisted), counted per monster and kept for all save
- * files in enemy_info_learned.txt; the HP and MP after 3 defeats (the Defeated
- * Monster List's count); each of its two drops once it has dropped it, with
- * its chance. enemy_info.ini sets how many; reveal_all = 1 (a cheat, off by
+ * effect, which hit or was resisted; once is enough), per monster and kept for
+ * all save files in enemy_info_learned.txt; the HP and MP after 3 defeats (the
+ * Defeated Monster List's count); each of its two drops once it has dropped it,
+ * with its chance. enemy_info.ini sets the defeats; reveal_all = 1 (a cheat, off by
  * default) shows everything at once, without trying, defeats or drops.
  * Nothing about the monsters is kept in this project: everything comes from
  * the player's ROM and the game's memory.
@@ -50,7 +50,6 @@ uint64_t overlays_loaded_mask(void);          /* dispatch.c: bit n = overlay n i
 
 static int g_on = 1;
 static int g_need_hp = 3, g_always;                                  /* enemy_info.ini: defeats for HP and MP */
-static int g_use_el = 1, g_use_st = 1;                               /* how many tries teach a resistance */
 static int g_reveal_all;                                             /* the cheat: everything shown at once */
 static char g_learned_path[1024] = "enemy_info_learned.txt";
 
@@ -58,19 +57,17 @@ void enemy_info_set(int on) { g_on = on; }
 
 static const char* const INI_TEXT =
     "# DQIX enemy info (Mods > Enemy info in battles): the panel with the enemies' HP, weaknesses and resistances.\n"
-    "# Each element and status effect is learned by trying it on that monster (hit or resisted), per monster,\n"
-    "# for all save files (enemy_info_learned.txt). How many tries teach one element / one status effect:\n"
-    "uses_elements = %d\n"
-    "uses_status = %d\n"
+    "# Each element and status effect is learned by trying it on that monster once (hit or resisted), each drop\n"
+    "# once it has dropped; per monster, for all save files (enemy_info_learned.txt).\n"
     "# How many times a monster must have been defeated before its HP and MP show\n"
     "defeats_hp_mp = %d\n"
     "# When it shows: examine (while the battle's Examine message is open) or always (the whole battle)\n"
     "show = %s\n"
     "# Cheat: show every monster's resistances, HP and MP at once, without trying or defeats: 1 or 0\n"
-    "# (what was tried stays counted; set it back to 0 and the panel shows only that again)\n"
+    "# (what was learned stays; set it back to 0 and the panel shows only that again)\n"
     "reveal_all = %d\n"
     "# (this file's version, for updates of the defaults)\n"
-    "version = 4\n";
+    "version = 5\n";
 
 static void learned_load(void);
 static void learned_save(void);
@@ -85,7 +82,7 @@ void enemy_info_load(const char* path) {
     FILE* f = fopen(path, "r");
     if (!f) {                                                   /* not there yet: write it with the defaults */
         f = fopen(path, "w");
-        if (f) { fprintf(f, INI_TEXT, g_use_el, g_use_st, g_need_hp, g_always ? "always" : "examine", g_reveal_all); fclose(f); }
+        if (f) { fprintf(f, INI_TEXT, g_need_hp, g_always ? "always" : "examine", g_reveal_all); fclose(f); }
         learned_load();
         return;
     }
@@ -98,17 +95,16 @@ void enemy_info_load(const char* path) {
         if (!strcmp(key, "defeats_hp_mp")) hp = v;
         else if (!strcmp(key, "show")) g_always = !strcmp(val, "always");
         else if (!strcmp(key, "unlock")) has_unlock = 1;        /* (versions 1-2: use or defeats; only use is left) */
-        else if (!strcmp(key, "uses_elements")) g_use_el = v ? v : 1;
-        else if (!strcmp(key, "uses_status")) g_use_st = v ? v : 1;
+        /* (uses_elements, uses_status: versions 2-4, how many tries; one is enough now) */
         else if (!strcmp(key, "version")) version = v;
         else if (!strcmp(key, "reveal_all")) g_reveal_all = v != 0;
     }
     fclose(f);
     g_need_hp = hp;
-    if (version < 4) {                         /* an older file: written again in this version's form */
+    if (version < 5) {                         /* an older file: written again in this version's form */
         if (version < 3 && (!has_unlock || (version < 2 && hp == 10))) g_need_hp = 3;   /* (the defeat version's 1, the old default 10: now 3) */
         f = fopen(path, "w");
-        if (f) { fprintf(f, INI_TEXT, g_use_el, g_use_st, g_need_hp, g_always ? "always" : "examine", g_reveal_all); fclose(f); }
+        if (f) { fprintf(f, INI_TEXT, g_need_hp, g_always ? "always" : "examine", g_reveal_all); fclose(f); }
     }
     learned_load();
 }
@@ -392,18 +388,37 @@ static int defeats(int id) {
 #define N_TYPE (N_RES + 1)
 #define DROP_SLOT N_TYPE                       /* + 0 / 1: the first / second drop seen */
 #define N_SLOT (N_TYPE + 2)
-static uint16_t (*g_tried)[N_SLOT];
+static uint8_t (*g_tried)[N_SLOT];                /* 1: known (tried once, or dropped once) */
 
+/* enemy_info_learned.txt: a line a monster, "<monster ID>: <what is known>", e.g. "52: 4 8 16 24   # sluggernaut"
+ * (the name after # only for reading; it is ignored). The numbers: 1-7 the elements (fire, ice, wind, blast,
+ * earth, dark, light), 8 non-elemental (never shown), 9-22 the status effects (the resistance byte + 1),
+ * 23 / 24 the monster's first / second drop. Lines of the earlier form "<monster ID> <type> <count>" are read
+ * too (a count of 1 or more: known) and written in the new form next time. */
 static void learned_load(void) {
     if (!g_tried) g_tried = calloc(MAX_ID, sizeof *g_tried);
     if (!g_tried) return;
     FILE* f = fopen(g_learned_path, "r");
     if (!f) return;
-    char line[128];
+    char line[512];
     while (fgets(line, sizeof line, f)) {
-        int id, type, n;
-        if (line[0] == '#' || sscanf(line, "%d %d %d", &id, &type, &n) != 3) continue;
-        if (id > 0 && id < MAX_ID && type > 0 && type < N_SLOT && n > 0) g_tried[id][type] = (uint16_t)(n > 60000 ? 60000 : n);
+        char* h = strchr(line, '#'); if (h) *h = 0;              /* (a comment: the monster's name) */
+        char* colon = strchr(line, ':');
+        if (colon) {
+            int id = atoi(line);
+            if (id <= 0 || id >= MAX_ID) continue;
+            for (char* p = colon + 1; *p; ) {
+                char* e; long t = strtol(p, &e, 10);
+                if (e == p) { p++; continue; }
+                if (t > 0 && t < N_SLOT) g_tried[id][t] = 1;
+                p = e;
+            }
+        } else {                                                /* the earlier form: <id> <type> <count> */
+            int id, type, n;
+            if (sscanf(line, "%d %d %d", &id, &type, &n) == 3 && id > 0 && id < MAX_ID && type > 0 && type < N_SLOT && n > 0) {
+                g_tried[id][type] = 1; g_tried_dirty = 1;       /* (written again in the new form) */
+            }
+        }
     }
     fclose(f);
 }
@@ -413,13 +428,22 @@ static void learned_save(void) {
     char tmp[1040]; snprintf(tmp, sizeof tmp, "%s.tmp", g_learned_path);
     FILE* f = fopen(tmp, "w");
     if (!f) return;
-    fprintf(f, "# DQIX enemy info: how often each resistance was tried on each monster, and how often it dropped each\n"
-               "# of its two items (all save files).\n"
-               "# <monster ID> <type: 1 fire, 2 ice, 3 wind, 4 blast, 5 earth, 6 dark, 7 light, 9-22 status effects,\n"
-               "#   23 its first drop, 24 its second> <count>\n");
-    for (int id = 1; id < MAX_ID; id++)
-        for (int t = 1; t < N_SLOT; t++)
-            if (g_tried[id][t]) fprintf(f, "%d %d %d\n", id, t, g_tried[id][t]);
+    fprintf(f, "# DQIX enemy info: what is known of each monster (all save files); the name after # is only a reminder.\n"
+               "# <monster ID>: 1 fire, 2 ice, 3 wind, 4 blast, 5 earth, 6 dark, 7 light (8 non-elemental, not shown),\n"
+               "#   9 Dazzle, 10 Snooze, 11 Whack, 12 Drain Magic, 13 Fuddle, 14 Fizzle, 15 Stun, 16 Poison, 17 Paralysis,\n"
+               "#   18 Blunt, 19 Sap, 20 Decelerate, 21 Spooky Aura, 22 Charm, 23 its first drop, 24 its second drop\n");
+    for (int id = 1; id < MAX_ID; id++) {
+        int any = 0;
+        for (int t = 1; t < N_SLOT; t++) {
+            if (!g_tried[id][t]) continue;
+            fprintf(f, any ? " %d" : "%d: %d", any ? t : id, t);
+            if (!any) any = 1;
+        }
+        if (any) {
+            if (g_mon && g_mon[id].have && g_mon[id].name[0]) fprintf(f, "   # %s", g_mon[id].name);
+            fprintf(f, "\n");
+        }
+    }
     if (fclose(f) != 0) { remove(tmp); return; }
     remove(g_learned_path);                                     /* (Windows' rename doesn't replace) */
     if (rename(tmp, g_learned_path) == 0) g_tried_dirty = 0;
@@ -446,8 +470,8 @@ void wrap_res_factor(Cpu* c) {
     int acting = (lr >= 0x021e6a90u && lr < 0x021e7ba8u) || (lr >= 0x02156648u && lr < 0x02156af0u);
     if (log) fprintf(stderr, "resfactor f%llu idx %u type %u id %d flags %04x lr %08x%s\n", (unsigned long long)g_frame, idx, type, id, fl, lr, acting ? "" : " (not counted)");
     if (!(fl & 0x80) || (fl & 0x800) || !acting || !id || id >= MAX_ID) return;
-    if (!g_tried) { g_tried = calloc(MAX_ID, sizeof *g_tried); if (!g_tried) return; }
-    if (g_tried[id][type] < 60000) { g_tried[id][type]++; g_tried_dirty = 1; }
+    if (!g_tried) { learned_load(); if (!g_tried) return; }   /* (the file read first, never lost) */
+    if (!g_tried[id][type]) { g_tried[id][type] = 1; g_tried_dirty = 1; }
 }
 
 /* The extra status effects' handlers (wrap.txt, overlay 24): (battle, r1 attacker, r2 target, r3 action);
@@ -462,8 +486,8 @@ static void tried_effect(Cpu* c, int type) {
     static int log = -1; if (log < 0) log = getenv("DQIX_ENEMYINFO") != NULL;
     if (log) fprintf(stderr, "reseffect f%llu idx %u type %d id %d flags %04x attacker %u\n", (unsigned long long)g_frame, idx, type, id, fl, c->r[1]);
     if (!(fl & 0x80) || (fl & 0x800) || !id || id >= MAX_ID) return;
-    if (!g_tried) { g_tried = calloc(MAX_ID, sizeof *g_tried); if (!g_tried) return; }
-    if (g_tried[id][type] < 60000) { g_tried[id][type]++; g_tried_dirty = 1; }
+    if (!g_tried) { learned_load(); if (!g_tried) return; }   /* (the file read first, never lost) */
+    if (!g_tried[id][type]) { g_tried[id][type] = 1; g_tried_dirty = 1; }
 }
 #define EFFECT(name, type) \
     void wrap_res_##name##_orig(Cpu* c); \
@@ -506,9 +530,9 @@ void enemy_info_frame(void) {
         if (log) fprintf(stderr, "drop f%llu item %d monster %d which %d\n", (unsigned long long)g_frame, item, id, which);
         if (which < 1 || which > 2 || id <= 0 || id >= MAX_ID) continue;
         if (g_mon && g_mon[id].have && g_mon[id].drop[which - 1] != item) continue;   /* (not that monster's own drop) */
-        if (!g_tried) { g_tried = calloc(MAX_ID, sizeof *g_tried); if (!g_tried) return; }
+        if (!g_tried) { learned_load(); if (!g_tried) return; }   /* (the file read first, never lost) */
         int t = DROP_SLOT + which - 1;
-        if (g_tried[id][t] < 60000) { g_tried[id][t]++; g_tried_dirty = 1; }
+        if (!g_tried[id][t]) { g_tried[id][t] = 1; g_tried_dirty = 1; }
     }
 }
 
@@ -611,10 +635,10 @@ const uint8_t* enemy_info_draw(int ww, int wh, int* rect) {
     if (!ng) { g_shown = 0; return NULL; }
 
     /* what it would show: if nothing changed (nor the window's size), the old layer stays */
-    char sig[2048]; size_t so = (size_t)snprintf(sig, sizeof sig, "%d %d %d %d %d %d|", ww, wh, g_need_hp, g_use_el, g_use_st, g_reveal_all);
+    char sig[2048]; size_t so = (size_t)snprintf(sig, sizeof sig, "%d %d %d %d|", ww, wh, g_need_hp, g_reveal_all);
     for (int k = 0; k < ng && so < sizeof sig - 64; k++) {
         so += (size_t)snprintf(sig + so, sizeof sig - so, "%d:%d:%d:%d:", gr[k].id, defeats(gr[k].id), gr[k].mp, gr[k].n);
-        for (int t = 1; t < N_TYPE && so < sizeof sig - 4; t++) sig[so++] = tried(gr[k].id, t) >= (t <= 8 ? g_use_el : g_use_st) ? '1' : '0';
+        for (int t = 1; t < N_TYPE && so < sizeof sig - 4; t++) sig[so++] = tried(gr[k].id, t) ? '1' : '0';
         for (int t = DROP_SLOT; t < N_SLOT && so < sizeof sig - 4; t++) sig[so++] = tried(gr[k].id, t) ? '1' : '0';
         for (int j = 0; j < gr[k].n && so < sizeof sig - 16; j++) so += (size_t)snprintf(sig + so, sizeof sig - so, ",%d", gr[k].hp[j]);
         if (so < sizeof sig - 2) sig[so++] = '|', sig[so] = 0;
@@ -638,7 +662,7 @@ const uint8_t* enemy_info_draw(int ww, int wh, int* rect) {
         /* each element and status effect by itself, once tried (known[] by resistance byte) */
         int known[N_RES], n_known_st = 0, n_st = 0;
         for (int e = 0; e < N_RES; e++) {
-            known[e] = g_reveal_all || tried(gr[k].id, e + 1) >= (e < 8 ? g_use_el : g_use_st);
+            known[e] = g_reveal_all || tried(gr[k].id, e + 1);
             if (e >= 8 && RES_NAME(e)) { n_st++; n_known_st += known[e]; }
         }
         char t[512];
