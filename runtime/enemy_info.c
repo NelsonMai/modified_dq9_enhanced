@@ -331,7 +331,7 @@ typedef struct {
     const char* plain[4];                       /* Stun, Poison, Paralysis, Charm: plain words (no spell of their own) */
     const char *legend, *immune, *imm, *none;
     const char* count;                          /* the defeats, in each monster's top right corner */
-    const char *untried, *hp_need;              /* the status effects not tried yet; HP/MP still to learn ("%s/%s": HP, MP) */
+    const char *untried, *hp_need;              /* the status effects not tried yet; HP, MP, EXP and gold still to learn (after them) */
     const char* unknown_family;                 /* the family the game calls ??? (every boss) */
     const char *drops, *pct; int dec_comma;     /* the drops' label; the percent sign as written; 8,3 or 8.3 */
 } Words;
@@ -341,7 +341,7 @@ static const Words W_EN = {
     "\xc3\x97 what it takes: \xc3\x97" "1 as usual, \xc3\x97" "0.5 half, \xc3\x97" "2 double, \xc3\x97" "0 immune", "immune", "imm.",
     "Status effects: no resistance",
     "defeated %d",
-    "Not tried yet: %s", "%s/%s: defeated %d of %d times",
+    "Not tried yet: %s", "(defeated %d of %d times)",
     "Unknown",
     "Drops:", "%", 0,
 };
@@ -351,7 +351,7 @@ static const Words W_DE = {
     "\xc3\x97 was es abbekommt: \xc3\x97" "1 normal, \xc3\x97" "0.5 halb, \xc3\x97" "2 doppelt, \xc3\x97" "0 immun", "immun", "imm.",
     "Statuseffekte: kein Widerstand",
     "%d\xc3\x97 besiegt",
-    "Noch nicht ausprobiert: %s", "%s/%s: %d von %d Mal besiegt",
+    "Noch nicht ausprobiert: %s", "(%d von %d Mal besiegt)",
     "Unbekannt",
     "Beute:", "%", 1,
 };
@@ -361,7 +361,7 @@ static const Words W_FR = {
     "\xc3\x97 ce qu'il subit : \xc3\x97" "1 normal, \xc3\x97" "0.5 moiti\xc3\xa9, \xc3\x97" "2 double, \xc3\x97" "0 immunis\xc3\xa9", "immunis\xc3\xa9", "imm.",
     "Alt\xc3\xa9rations : aucune r\xc3\xa9sistance",
     "vaincu %d fois",
-    "Pas encore essay\xc3\xa9" "s : %s", "%s/%s : vaincu %d fois sur %d",
+    "Pas encore essay\xc3\xa9" "s : %s", "(vaincu %d fois sur %d)",
     "Inconnu",
     "Butin :", "\xc2\xa0%", 1,
 };
@@ -371,7 +371,7 @@ static const Words W_ES = {
     "\xc3\x97 lo que recibe: \xc3\x97" "1 normal, \xc3\x97" "0.5 la mitad, \xc3\x97" "2 el doble, \xc3\x97" "0 inmune", "inmune", "inm.",
     "Estados: sin resistencia",
     "derrotado %d veces",
-    "A\xc3\xban sin probar: %s", "%s/%s: derrotado %d de %d veces",
+    "A\xc3\xban sin probar: %s", "(derrotado %d de %d veces)",
     "Desconocido",
     "Bot\xc3\xadn:", "%", 1,
 };
@@ -381,7 +381,7 @@ static const Words W_IT = {
     "\xc3\x97 quanto subisce: \xc3\x97" "1 normale, \xc3\x97" "0.5 met\xc3\xa0, \xc3\x97" "2 doppio, \xc3\x97" "0 immune", "immune", "imm.",
     "Stati: nessuna resistenza",
     "sconfitto %d volte",
-    "Non ancora provati: %s", "%s/%s: sconfitto %d volte su %d",
+    "Non ancora provati: %s", "(sconfitto %d volte su %d)",
     "Sconosciuto",
     "Bottino:", "%", 1,
 };
@@ -841,21 +841,25 @@ const uint8_t* enemy_info_draw(int ww, int wh, int* rect) {
             size_t o = 0; t[0] = 0;
             for (int j = 0; j < gr[k].n; j++)
                 o += (size_t)snprintf(t + o, sizeof t - o, "%s%s%s%d/%d", j ? "   " : g_hpw, j ? "" : " ", gr[k].n > 1 ? (char[]){ (char)('A' + j), ' ', 0 } : "", gr[k].hp[j], gr[k].maxhp[j]);
-            if (gr[k].maxmp) snprintf(t + o, sizeof t - o, "     %s %d/%d", g_mpw, gr[k].mp, gr[k].maxmp);
+            if (gr[k].maxmp) o += (size_t)snprintf(t + o, sizeof t - o, "     %s %d/%d", g_mpw, gr[k].mp, gr[k].maxmp);
+            if (o < sizeof t) snprintf(t + o, sizeof t - o, "     %s %u", g_expw, (unsigned)mo->exp);
             y = line(pad, y, tw, sp, SOFT, t);
         } else {                                                /* not learned yet: the same line with ? */
             size_t o = 0; t[0] = 0;
             for (int j = 0; j < gr[k].n; j++)
                 o += (size_t)snprintf(t + o, sizeof t - o, "%s%s%s?/?", j ? "   " : g_hpw, j ? "" : " ", gr[k].n > 1 ? (char[]){ (char)('A' + j), ' ', 0 } : "");
-            snprintf(t + o, sizeof t - o, "     %s ?/?", g_mpw);
-            y = line(pad, y, tw, sp, GREY, t);
-        }
-        {   /* EXP and gold, after the same defeats as HP and MP */
-            int know = g_reveal_all || d >= g_need_hp;
-            char e[96];
-            if (know) snprintf(e, sizeof e, "%s %u     %u %s", g_expw, (unsigned)mo->exp, (unsigned)mo->gold, g_goldw);
-            else snprintf(e, sizeof e, "%s ?     ? %s", g_expw, g_goldw);
-            y = line(pad, y, tw, sp, know ? SOFT : GREY, e);
+            o += (size_t)snprintf(t + o, sizeof t - o, "     %s ?/?", g_mpw);
+            if (o < sizeof t) snprintf(t + o, sizeof t - o, "     %s ?", g_expw);
+            char h[96]; snprintf(h, sizeof h, L->hp_need, d, need);            /* how many defeats are still missing */
+            int w = text_width(sp, t), gap = (int)(px * 0.6f);
+            if (w + gap + text_width(cp, h) <= tw) {                          /* after them, smaller, if it fits */
+                text_draw(g_rgb, LW, LH, pad, y, sp, GREY, t);
+                text_draw(g_rgb, LW, LH, pad + w + gap, y + (int)(sp - cp) / 2, cp, GREY, h);
+                y += (int)(sp * 1.15f + 0.5f);                                /* (text_wrap's line height) */
+            } else {
+                y = line(pad, y, tw, sp, GREY, t);
+                y = line(pad, y, tw, cp, GREY, h);
+            }
         }
         {                                          /* the elements: 7 cells in a fixed order */
             int gap = (int)(px * 0.2f); if (gap < 2) gap = 2;
@@ -937,12 +941,13 @@ const uint8_t* enemy_info_draw(int ww, int wh, int* rect) {
                 else o += (size_t)snprintf(dl + o, sizeof dl - o, "%s%s", o ? ", " : "", nm);
                 if (o >= sizeof dl) o = sizeof dl - 1;
             }
-            if (any) {
-                char lbl[400]; snprintf(lbl, sizeof lbl, "%s %s", L->drops, dl);
+            {                                           /* the drops, then the gold (after the same defeats as HP) */
+                char gd[32];
+                if (know_hp) snprintf(gd, sizeof gd, "%u %s", (unsigned)mo->gold, g_goldw); else snprintf(gd, sizeof gd, "? %s", g_goldw);
+                char lbl[400]; snprintf(lbl, sizeof lbl, "%s %s     %s", L->drops, any ? dl : "\xe2\x80\x93", gd);
                 y = line(pad, y, tw, sp, WHITE, lbl);
             }
         }
-        if (!know_hp) { snprintf(t, sizeof t, L->hp_need, g_hpw, g_mpw, d, need); y = line(pad, y, tw, cp, GREY, t); }
     }
     int ph = y + pad; if (ph > maxh) ph = maxh;
     /* the frame, then the layer cut to its height (rows are LW wide, so the first ph rows are it) */
