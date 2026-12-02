@@ -104,3 +104,7 @@ ov024 021e05fc res_whack2
 # Enemy info: func_ov023_021f454c works out a won battle's drops (its object keeps
 # them at +0x58D0); a monster's drop counts as seen.
 ov023 021f454c drops
+# Enemy info: Eye for Trouble (effect handler 45: the panel learns one more thing
+# about the monster). (The damage code above also tells the panel about an
+# Armamentalist's Fource: cheats.c's wrap_damage calls enemy_info_damage.)
+ov024 021dfe9c eye
