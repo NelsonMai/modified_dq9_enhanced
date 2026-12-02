@@ -28,6 +28,7 @@
     "{install}/game/save-backups",
     "{install}/game/settings.ini",
     "{install}/game/controls.ini",
+    "{install}/game/mods",
     "{install}/game/enemy_info_learned.txt"
   ],
   "folders": {
