@@ -299,7 +299,7 @@ static const Words W_EN = {
     "defeated %d",
     "Not tried yet: %s", "%s/%s: defeated %d of %d times",
     "Unknown",
-    "Drops", "always",
+    "Drops:", "always",
 };
 static const Words W_DE = {
     { "Feuer", "Eis", "Wind", "Explos.", "Erde", "Dunkel", "Licht" },
@@ -309,7 +309,7 @@ static const Words W_DE = {
     "%d\xc3\x97 besiegt",
     "Noch nicht ausprobiert: %s", "%s/%s: %d von %d Mal besiegt",
     "Unbekannt",
-    "Beute", "immer",
+    "Beute:", "immer",
 };
 static const Words W_FR = {
     { "Feu", "Glace", "Vent", "Explos.", "Terre", "T\xc3\xa9n\xc3\xa8" "b.", "Lumi\xc3\xa8re" },
@@ -319,7 +319,7 @@ static const Words W_FR = {
     "vaincu %d fois",
     "Pas encore essay\xc3\xa9" "s : %s", "%s/%s : vaincu %d fois sur %d",
     "Inconnu",
-    "Butin", "toujours",
+    "Butin :", "toujours",
 };
 static const Words W_ES = {
     { "Fuego", "Hielo", "Viento", "Explos.", "Tierra", "Oscur.", "Luz" },
@@ -329,7 +329,7 @@ static const Words W_ES = {
     "derrotado %d veces",
     "A\xc3\xban sin probar: %s", "%s/%s: derrotado %d de %d veces",
     "Desconocido",
-    "Bot\xc3\xadn", "siempre",
+    "Bot\xc3\xadn:", "siempre",
 };
 static const Words W_IT = {
     { "Fuoco", "Ghiaccio", "Vento", "Esplos.", "Terra", "Oscur.", "Luce" },
@@ -339,7 +339,7 @@ static const Words W_IT = {
     "sconfitto %d volte",
     "Non ancora provati: %s", "%s/%s: sconfitto %d volte su %d",
     "Sconosciuto",
-    "Bottino", "sempre",
+    "Bottino:", "sempre",
 };
 /* g_mon_lang: 1 English, 2 French, 3 German, 4 Italian, 5 Spanish (the game's own numbers) */
 static const Words* words(void) {
@@ -729,7 +729,8 @@ const uint8_t* enemy_info_draw(int ww, int wh, int* rect) {
             text_draw(g_rgb, LW, LH, pad, y, sp, GREY, "?");
             y = line(pad + lw, y, tw - lw, sp, GREY, t);
         }
-        {   /* the drops: each once that monster has dropped it (reveal_all: all), with its chance */
+        {   /* the drops: "Drops: Wing of bat (1/12), ? (1/16)": each by name once that monster has dropped it
+             * (reveal_all: all), every one with its chance */
             char dl[300]; size_t o = 0; int any = 0;
             for (int k2 = 0; k2 < 2; k2++) {
                 int it = mo->drop[k2], cl = mo->dcls[k2];
@@ -741,13 +742,14 @@ const uint8_t* enemy_info_draw(int ww, int wh, int* rect) {
                 if (!table) ch[0] = 0;
                 else if (g_chance[cl] == 1) snprintf(ch, sizeof ch, "%s", L->always);
                 else snprintf(ch, sizeof ch, "1/%u", (unsigned)g_chance[cl]);
-                o += (size_t)snprintf(dl + o, sizeof dl - o, "%s%s %s", o ? "   " : "", seen && mo->dname[k2][0] ? mo->dname[k2] : "?", seen ? ch : "");
+                const char* nm = seen && mo->dname[k2][0] ? mo->dname[k2] : "?";
+                if (ch[0]) o += (size_t)snprintf(dl + o, sizeof dl - o, "%s%s (%s)", o ? ", " : "", nm, ch);
+                else o += (size_t)snprintf(dl + o, sizeof dl - o, "%s%s", o ? ", " : "", nm);
                 if (o >= sizeof dl) o = sizeof dl - 1;
             }
             if (any) {
-                int lw = text_width(sp, "\xc3\x97" "0.25") + pad;
-                text_draw(g_rgb, LW, LH, pad, y, sp, GREY, L->drops);
-                y = line(pad + lw, y, tw - lw, sp, WHITE, dl);
+                char lbl[400]; snprintf(lbl, sizeof lbl, "%s %s", L->drops, dl);
+                y = line(pad, y, tw, sp, WHITE, lbl);
             }
         }
         if (!know_hp) { snprintf(t, sizeof t, L->hp_need, g_hpw, g_mpw, d, need); y = line(pad, y, tw, cp, GREY, t); }
