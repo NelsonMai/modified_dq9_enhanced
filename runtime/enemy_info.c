@@ -760,6 +760,11 @@ static void fill(int x, int y, int w, int h, uint32_t c, int a) {
 }
 
 /* Text drawn into g_rgb: the alpha where letters were drawn becomes solid. */
+/* A 1-pixel frame around x, y, w, h. */
+static void frame(int x, int y, int w, int h, uint32_t c) {
+    fill(x, y, w, 1, c, 230); fill(x, y + h - 1, w, 1, c, 230); fill(x, y, 1, h, c, 230); fill(x + w - 1, y, 1, h, c, 230);
+}
+
 static int line(int x, int y, int max_w, float px, uint32_t c, const char* s) {
     int y2 = text_wrap(g_rgb, LW, LH, x, y, max_w, px, c, s);
     return y2;
@@ -798,17 +803,34 @@ const uint8_t* enemy_info_draw(int ww, int wh, int* rect) {
     }
     if (g_shown && !strcmp(sig, g_sig)) { memcpy(rect, g_rect, sizeof g_rect); return NULL; }
 
-    float px = wh * 0.026f; if (px < 15) px = 15; if (px > 30) px = 30;
-    float sp = px * 0.82f, cp = px * 0.72f;                    /* the smaller lines, the element cells */
-    int m = (int)(px * 0.8f), pad = (int)(px * 0.6f);
-    int pw = (int)(px * 21); if (pw > ww * 2 / 5) pw = ww * 2 / 5; if (pw < 260) pw = 260;
-    int maxh = wh - 2 * m; if (maxh < 100) maxh = 100;
-    if (!grow(pw, maxh)) return NULL;
+    /* A card a kind of monster, in a grid in the middle of the window: 1 or 2 side by side, 2 x 2 for 3-4
+     * kinds, 3 x 2 for 5-6 (7-8: 3 x 3); the legend once, in a strip across the top. If it is too tall for the
+     * window, everything again a little smaller. */
+    int cols = ng <= 2 ? ng : ng <= 4 ? 2 : 3;
     const uint32_t BG = 0x0E1428, EDGE = 0x5A6CA8, WHITE = 0xFFFFFF, GREY = 0x9AA3BE, SOFT = 0xC8CEE0;
-    fill(0, 0, pw, maxh, BG, 210);
-    int y = pad, tw = pw - 2 * pad;
-    y = line(pad, y, tw, cp, GREY, L->legend);
-    for (int k = 0; k < ng && y < maxh - (int)(px * 2); k++) {
+    float px = wh * 0.026f; if (px < 15) px = 15; if (px > 30) px = 30;
+    int W = 0, H = 0, m = 0;
+    for (int attempt = 0; attempt < 8; attempt++, px *= 0.9f) {
+    float sp = px * 0.82f, cp = px * 0.72f;                    /* the smaller lines, the element cells */
+    m = (int)(px * 0.8f); int pad = (int)(px * 0.6f), gapc = (int)(px * 0.5f);
+    int pw = (int)(px * 21);                                    /* a card's width */
+    if (pw > (ww - 2 * m - (cols - 1) * gapc) / cols) pw = (ww - 2 * m - (cols - 1) * gapc) / cols;
+    if (pw < 220) pw = 220;
+    W = cols * pw + (cols - 1) * gapc;
+    int maxh = wh - 2 * m; if (maxh < 100) maxh = 100;
+    if (!grow(W, maxh)) return NULL;
+    int tw = pw - 2 * pad;
+    fill(0, 0, W, maxh, BG, 210);                               /* the legend's strip */
+    int y = line(pad, pad / 2, W - 2 * pad, cp, GREY, L->legend) + pad / 2;
+    frame(0, 0, W, y, EDGE);
+    fill(0, y, W, maxh - y, 0, 0);
+    int ry = y + gapc, over = 0;
+    for (int r0 = 0; r0 < ng; r0 += cols) {                     /* a row of cards */
+        int bottom = ry;
+        for (int k = r0; k < ng && k < r0 + cols; k++) fill((k - r0) * (pw + gapc), ry, pw, maxh - ry, BG, 210);
+        for (int k = r0; k < ng && k < r0 + cols; k++) {
+        int X = (k - r0) * (pw + gapc) + pad;                  /* the card's text starts here */
+        y = ry;
         const Mon* mo = gr[k].id < MAX_ID ? &g_mon[gr[k].id] : NULL;
         int d = defeats(gr[k].id);
         int know_hp = g_reveal_all || d >= g_need_hp, need = g_need_hp;
@@ -819,31 +841,31 @@ const uint8_t* enemy_info_draw(int ww, int wh, int* rect) {
             if (e >= 8 && RES_NAME(e)) { n_st++; n_known_st += known[e]; }
         }
         char t[512];
-        y += pad / 2; fill(pad, y, tw, 1, 0x34406A, 255); y += pad / 2;
+        y += pad / 2;
         {   /* the name, and in the top right corner how often it was defeated */
             char c[48]; snprintf(c, sizeof c, L->count, d);
             int cw = text_width(cp, c);
-            text_draw(g_rgb, LW, LH, pad + tw - cw, y + (int)(px - cp) / 2, cp, GREY, c);
+            text_draw(g_rgb, LW, LH, X + tw - cw, y + (int)(px - cp) / 2, cp, GREY, c);
             snprintf(t, sizeof t, gr[k].n > 1 ? "%s  \xc3\x97%d" : "%s", mo && mo->name[0] ? mo->name : "?", gr[k].n);
             const char* fam = !mo || !mo->have ? NULL : mo->fam == 13 ? L->unknown_family : mo->fam < 13 && g_fam[mo->fam][0] ? g_fam[mo->fam] : NULL;   /* the family: always shown */
             int nw = text_width(px, t), fw = fam ? text_width(cp, fam) : 0, room = tw - cw - pad, gap = (int)(px * 0.5f);
             if (fam && nw + gap + fw <= room) {                 /* after the name, smaller and grey */
-                text_draw(g_rgb, LW, LH, pad, y, px, WHITE, t);
-                text_draw(g_rgb, LW, LH, pad + nw + gap, y + (int)(px - cp) / 2, cp, GREY, fam);
+                text_draw(g_rgb, LW, LH, X, y, px, WHITE, t);
+                text_draw(g_rgb, LW, LH, X + nw + gap, y + (int)(px - cp) / 2, cp, GREY, fam);
                 y += (int)(px * 1.15f + 0.5f);                  /* (text_wrap's line height) */
             } else {
-                y = line(pad, y, room, px, WHITE, t);
-                if (fam) y = line(pad, y, tw, cp, GREY, fam);
+                y = line(X, y, room, px, WHITE, t);
+                if (fam) y = line(X, y, tw, cp, GREY, fam);
             }
         }
-        if (!mo || !mo->have) { y = line(pad, y, tw, sp, GREY, "(not in the ROM's monster data)"); continue; }
+        if (!mo || !mo->have) { y = line(X, y, tw, sp, GREY, "(not in the ROM's monster data)"); continue; }
         if (know_hp) {
             size_t o = 0; t[0] = 0;
             for (int j = 0; j < gr[k].n; j++)
                 o += (size_t)snprintf(t + o, sizeof t - o, "%s%s%s%d/%d", j ? "   " : g_hpw, j ? "" : " ", gr[k].n > 1 ? (char[]){ (char)('A' + j), ' ', 0 } : "", gr[k].hp[j], gr[k].maxhp[j]);
             if (gr[k].maxmp) o += (size_t)snprintf(t + o, sizeof t - o, "     %s %d/%d", g_mpw, gr[k].mp, gr[k].maxmp);
             if (o < sizeof t) snprintf(t + o, sizeof t - o, "     %s %u", g_expw, (unsigned)mo->exp);
-            y = line(pad, y, tw, sp, SOFT, t);
+            y = line(X, y, tw, sp, SOFT, t);
         } else {                                                /* not learned yet: the same line with ? */
             size_t o = 0; t[0] = 0;
             for (int j = 0; j < gr[k].n; j++)
@@ -853,12 +875,12 @@ const uint8_t* enemy_info_draw(int ww, int wh, int* rect) {
             char h[96]; snprintf(h, sizeof h, L->hp_need, d, need);            /* how many defeats are still missing */
             int w = text_width(sp, t), gap = (int)(px * 0.6f);
             if (w + gap + text_width(cp, h) <= tw) {                          /* after them, smaller, if it fits */
-                text_draw(g_rgb, LW, LH, pad, y, sp, GREY, t);
-                text_draw(g_rgb, LW, LH, pad + w + gap, y + (int)(sp - cp) / 2, cp, GREY, h);
+                text_draw(g_rgb, LW, LH, X, y, sp, GREY, t);
+                text_draw(g_rgb, LW, LH, X + w + gap, y + (int)(sp - cp) / 2, cp, GREY, h);
                 y += (int)(sp * 1.15f + 0.5f);                                /* (text_wrap's line height) */
             } else {
-                y = line(pad, y, tw, sp, GREY, t);
-                y = line(pad, y, tw, cp, GREY, h);
+                y = line(X, y, tw, sp, GREY, t);
+                y = line(X, y, tw, cp, GREY, h);
             }
         }
         {                                          /* the elements: 7 cells in a fixed order */
@@ -866,7 +888,7 @@ const uint8_t* enemy_info_draw(int ww, int wh, int* rect) {
             int cw = (tw - 6 * gap) / 7, ch = (int)(cp * 2.5f);
             y += pad / 3;
             for (int e = 0; e < 7; e++) {
-                int v = mo->res[e], x = pad + e * (cw + gap);
+                int v = mo->res[e], x = X + e * (cw + gap);
                 uint32_t fg, bg; res_colors(v, &fg, &bg);
                 if (!known[e]) { fg = 0x5E6788; bg = 0x121831; }  /* not learned yet: grey cells with ? */
                 fill(x, y, cw, ch, bg, 235);
@@ -902,11 +924,11 @@ const uint8_t* enemy_info_draw(int ww, int wh, int* rect) {
                 }
                 uint32_t fg, bg; res_colors(v, &fg, &bg); (void)bg;
                 char vt[16]; res_value(v, vt, sizeof vt, 1);
-                text_draw(g_rgb, LW, LH, pad, y, sp, fg, vt);
-                y = line(pad + lw, y, tw - lw, sp, WHITE, t);
+                text_draw(g_rgb, LW, LH, X, y, sp, fg, vt);
+                y = line(X + lw, y, tw - lw, sp, WHITE, t);
                 any = 1;
             }
-            if (!any) y = line(pad, y, tw, sp, GREY, L->none);
+            if (!any) y = line(X, y, tw, sp, GREY, L->none);
         }
         if (n_known_st < n_st) {                                /* the ones not tried yet, by name */
             int lw = text_width(sp, "\xc3\x97" "0.25") + pad;
@@ -914,8 +936,8 @@ const uint8_t* enemy_info_draw(int ww, int wh, int* rect) {
             for (int e = 8; e < N_RES && o < sizeof names - 40; e++)
                 if (RES_NAME(e) && !known[e]) o += (size_t)snprintf(names + o, sizeof names - o, "%s%s", o ? ", " : "", RES_NAME(e));
             snprintf(t, sizeof t, L->untried, names);
-            text_draw(g_rgb, LW, LH, pad, y, sp, GREY, "?");
-            y = line(pad + lw, y, tw - lw, sp, GREY, t);
+            text_draw(g_rgb, LW, LH, X, y, sp, GREY, "?");
+            y = line(X + lw, y, tw - lw, sp, GREY, t);
         }
         {   /* the drops: "Drops: Wing of bat (8.3%), ? (2.1%)": each by name once that monster has dropped it
              * (reveal_all: all), every one with its chance */
@@ -941,24 +963,29 @@ const uint8_t* enemy_info_draw(int ww, int wh, int* rect) {
                 else o += (size_t)snprintf(dl + o, sizeof dl - o, "%s%s", o ? ", " : "", nm);
                 if (o >= sizeof dl) o = sizeof dl - 1;
             }
-            {                                           /* the drops, then the gold (after the same defeats as HP) */
+            {                                           /* the gold (after the same defeats as HP), then the drops */
                 char gd[32];
                 if (know_hp) snprintf(gd, sizeof gd, "%u %s", (unsigned)mo->gold, g_goldw); else snprintf(gd, sizeof gd, "? %s", g_goldw);
-                char lbl[400]; snprintf(lbl, sizeof lbl, "%s %s     %s", L->drops, any ? dl : "\xe2\x80\x93", gd);
-                y = line(pad, y, tw, sp, WHITE, lbl);
+                char lbl[400]; if (any) snprintf(lbl, sizeof lbl, "%s %s, %s", L->drops, gd, dl); else snprintf(lbl, sizeof lbl, "%s %s", L->drops, gd);
+                y = line(X, y, tw, sp, WHITE, lbl);
             }
         }
+            if (y + pad > bottom) bottom = y + pad;
+        }
+        if (bottom > maxh) { bottom = maxh; over = 1; }
+        for (int k = r0; k < ng && k < r0 + cols; k++) frame((k - r0) * (pw + gapc), ry, pw, bottom - ry, EDGE);
+        if (bottom < maxh) fill(0, bottom, W, maxh - bottom, 0, 0);
+        H = bottom;
+        ry = bottom + gapc;
     }
-    int ph = y + pad; if (ph > maxh) ph = maxh;
-    /* the frame, then the layer cut to its height (rows are LW wide, so the first ph rows are it) */
-    for (int i = 0; i < pw; i++) { g_rgb[i] = EDGE; g_a[i] = 230; g_rgb[(ph - 1) * LW + i] = EDGE; g_a[(ph - 1) * LW + i] = 230; }
-    for (int j = 0; j < ph; j++) { g_rgb[j * LW] = EDGE; g_a[j * LW] = 230; g_rgb[j * LW + pw - 1] = EDGE; g_a[j * LW + pw - 1] = 230; }
-    for (int i = 0; i < pw * ph; i++) {
+    if (!over || px * 0.9f < 9) break;
+    }
+    for (int i = 0; i < W * H; i++) {
         uint32_t c = g_rgb[i];
         g_out[i * 4] = (uint8_t)(c >> 16); g_out[i * 4 + 1] = (uint8_t)(c >> 8); g_out[i * 4 + 2] = (uint8_t)c; g_out[i * 4 + 3] = g_a[i];
     }
-    LH = ph;
-    g_rect[0] = ww - m - pw; g_rect[1] = m; g_rect[2] = pw; g_rect[3] = ph;
+    LH = H;
+    g_rect[0] = (ww - W) / 2; g_rect[1] = (wh - H) / 2; g_rect[2] = W; g_rect[3] = H;
     memcpy(rect, g_rect, sizeof g_rect);
     strcpy(g_sig, sig); g_shown = 1;
     return g_out;
