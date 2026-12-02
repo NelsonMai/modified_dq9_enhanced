@@ -101,3 +101,6 @@ ov024 021e3d88 res_spooky
 ov024 021e43e0 res_dazzle
 ov024 021e4604 res_whack
 ov024 021e05fc res_whack2
+# Enemy info: func_ov023_021f454c works out a won battle's drops (its object keeps
+# them at +0x58D0); a monster's drop counts as seen.
+ov023 021f454c drops
