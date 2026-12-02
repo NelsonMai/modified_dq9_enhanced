@@ -3,8 +3,8 @@
  * the gramarye gruffon.", ...) in order, the last ones in a panel in the top
  * right corner (the enemy info panel takes its place while Examine is open);
  * it starts empty with each battle. battle_log.ini sets how many lines the
- * panel shows, and keep_file = 1 also writes every battle to battle_log.txt next
- * to the game, with the date and time.
+ * panel shows, and keep_file = 1 also writes every battle to battle_log.txt
+ * (both in the mods folder next to the game), with the date and time.
  *
  * The lines are the game's own, read as it shows them (nothing about the game
  * is kept in this project): the text system's message object, the word at
@@ -41,7 +41,7 @@ static const char* const INI_TEXT =
     "# DQIX battle log (Mods > Battle log): the lines the game shows in battles, in order.\n"
     "# How many of the last lines the panel in the top right corner shows (0: no panel)\n"
     "lines = %d\n"
-    "# Also write every battle to battle_log.txt (next to the game), with the date and time: 1 or 0 (0: only the current battle, in the panel)\n"
+    "# Also write every battle to battle_log.txt (next to this file), with the date and time: 1 or 0 (0: only the current battle, in the panel)\n"
     "keep_file = %d\n";
 
 void battle_log_load(const char* path) {
