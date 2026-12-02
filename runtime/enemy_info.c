@@ -635,7 +635,7 @@ void enemy_info_damage(const Cpu* c) {
 
 /* func_ov024_021dfe9c (wrap.txt), Eye for Trouble (effect handler 45): (battle, r1 the user, r2 the target).
  * It returns 0 if it did nothing. When it works the panel learns more about that monster: eye_for_trouble
- * (enemy_info.ini, default 1) of its elements or status effects not known yet, chosen at random. (The game itself marks the monster for its
+ * (enemy_info.ini, default 2) of its elements or status effects not known yet, chosen at random. (The game itself marks the monster for its
  * Defeated Monster List; after the battle is won the list knows both drops, see list_word.) */
 void wrap_eye_orig(Cpu* c);
 void wrap_eye(Cpu* c) {
