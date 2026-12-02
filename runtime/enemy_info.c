@@ -5,7 +5,7 @@
  *   unlock = use: each element and status effect once it has been tried on
  *     that monster (an attack, spell or skill of that element or effect, which
  *     hit or was resisted), counted per monster and kept for all save files in
- *     enemy_info_learned.txt; the HP and MP after 10 defeats.
+ *     enemy_info_learned.txt; the HP and MP after 3 defeats.
  *   unlock = defeats: everything by how often that monster has been defeated
  *     (the Defeated Monster List's count).
  * Nothing about the monsters is kept in this project: everything comes from
@@ -47,7 +47,7 @@
 uint64_t overlays_loaded_mask(void);          /* dispatch.c: bit n = overlay n is in memory */
 
 static int g_on = 1;
-static int g_need_hp = 10, g_need_el = 1, g_need_st = 1, g_always;   /* enemy_info.ini */
+static int g_need_hp = 3, g_need_el = 1, g_need_st = 1, g_always;   /* enemy_info.ini */
 static int g_use = 1, g_use_el = 1, g_use_st = 1;                    /* unlock = use: how many tries teach a resistance */
 static char g_learned_path[1024] = "enemy_info_learned.txt";
 
@@ -69,7 +69,9 @@ static const char* const INI_TEXT =
     "defeats_elements = %d\n"
     "defeats_status = %d\n"
     "# When it shows: examine (while the battle's Examine message is open) or always (the whole battle)\n"
-    "show = %s\n";
+    "show = %s\n"
+    "# (this file's version, for updates of the defaults)\n"
+    "version = 2\n";
 
 static void learned_load(void);
 static void learned_save(void);
@@ -89,7 +91,7 @@ void enemy_info_load(const char* path) {
         return;
     }
     char line[256];
-    int has_unlock = 0, hp = g_need_hp;
+    int has_unlock = 0, hp = g_need_hp, version = 1;
     while (fgets(line, sizeof line, f)) {
         char key[64], val[64];
         if (line[0] == '#' || sscanf(line, " %63[a-z_] = %63s", key, val) != 2) continue;
@@ -101,10 +103,17 @@ void enemy_info_load(const char* path) {
         else if (!strcmp(key, "unlock")) { g_use = strcmp(val, "defeats") != 0; has_unlock = 1; }
         else if (!strcmp(key, "uses_elements")) g_use_el = v ? v : 1;
         else if (!strcmp(key, "uses_status")) g_use_st = v ? v : 1;
+        else if (!strcmp(key, "version")) version = v;
     }
     fclose(f);
-    if (has_unlock) g_need_hp = hp;
-    else {                                     /* written by the version that learned by defeats: the new options added */
+    if (has_unlock) {
+        g_need_hp = hp;
+        if (version < 2) {                     /* written before version 2: its 10 was the old default, now 3 */
+            if (hp == 10) g_need_hp = 3;
+            f = fopen(path, "w");
+            if (f) { fprintf(f, INI_TEXT, g_use ? "use" : "defeats", g_use_el, g_use_st, g_need_hp, g_need_el, g_need_st, g_always ? "always" : "examine"); fclose(f); }
+        }
+    } else {                                     /* written by the version that learned by defeats: the new options added */
         g_use = 1;                             /* (its defeats_hp_mp was for that way; learning by use takes the new default) */
         f = fopen(path, "w");
         if (f) { fprintf(f, INI_TEXT, "use", g_use_el, g_use_st, g_need_hp, g_need_el, g_need_st, g_always ? "always" : "examine"); fclose(f); }
