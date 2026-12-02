@@ -13,5 +13,6 @@ void enemy_info_load(const char* path);
  * where it goes (x, y, w, h in window pixels; w 0: not shown). */
 const uint8_t* enemy_info_draw(int ww, int wh, int* rect);
 void enemy_info_layer_size(int* w, int* h);
+void enemy_info_frame(void);              /* once a frame: notes the drops of a battle just won */
 void enemy_info_save(void);               /* writes enemy_info_learned.txt now if something changed */
 void enemy_info_log(void);                  /* tests: DQIX_ENEMYINFO=1 prints it once a second */

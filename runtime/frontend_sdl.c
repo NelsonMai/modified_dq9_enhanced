@@ -3852,7 +3852,8 @@ static void do_action(int id) {
             "Enemy info in battles: choose Examine in a battle, and a panel in the top right corner shows each enemy's HP and MP, its "
             "weaknesses and resistances to the elements (fire, ice, wind, blast, earth, dark, light) and to status effects. You learn "
             "each one by trying it on that monster (an attack, spell or skill of that element or effect, hit or resisted), for all "
-            "your save files (enemy_info_learned.txt); the HP and MP after 3 defeats. enemy_info.ini (next to the game) sets how "
+            "your save files (enemy_info_learned.txt); the HP and MP after 3 defeats; each of its two drops once it has dropped it "
+            "for you, with its chance (1/N, as your ROM has it). enemy_info.ini (next to the game) sets how "
             "many tries and defeats it takes, and show = always keeps the "
             "panel up for the whole battle. \xc3\x97" "1 is as usual: \xc3\x97" "1.5 means it takes half as much again, \xc3\x97" "0.5 half, \xc3\x97" "0 nothing.\n\n"
             "Battle log: the lines the game shows in the current battle, in order, the last ones in a panel in the top right corner "
@@ -4326,6 +4327,7 @@ void frontend_frame(void) {
         const char* cm = cheats_frame();                       /* the cheats that work every frame; the enemies' HP, if chosen */
         if (cm && g_win) notice("%s", cm);
         battle_log_frame();                                    /* Mods: battle log (every frame, also when frames aren't drawn) */
+        enemy_info_frame();                                    /* Mods: enemy info (the drops of a battle just won) */
     }
     if (g_win) {
         const Uint8* ks = SDL_GetKeyboardState(NULL);
