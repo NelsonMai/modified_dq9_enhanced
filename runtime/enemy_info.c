@@ -5,13 +5,13 @@
  * has been tried on that monster (an attack, spell or skill of that element or
  * effect, which hit or was resisted; once is enough; a weapon's own extra
  * effects too, and an attack under an
- * Armamentalist's Fource counts for its element; Eye for Trouble teaches one
+ * Armamentalist's Fource counts for its element; Eye for Trouble teaches
  * more at random), per monster and kept for
- * all save files in enemy_info_learned.txt; the HP and MP after 3 defeats (the
- * Defeated Monster List's count); its EXP and gold once defeated; each of its
+ * all save files in enemy_info_learned.txt; the HP, MP, EXP and gold after 3
+ * defeats (the Defeated Monster List's count); each of its
  * two drops once it has dropped it (or the game's own list knows it: obtained
  * before, dropped or stolen, or Eye for Trouble used on it), with its chance.
- * enemy_info.ini sets the defeats; reveal_all = 1 (a cheat, off by
+ * enemy_info.ini sets the defeats and how much Eye for Trouble teaches; reveal_all = 1 (a cheat, off by
  * default) shows everything at once, without trying, defeats or drops.
  * Nothing about the monsters is kept in this project: everything comes from
  * the player's ROM and the game's memory.
@@ -54,7 +54,8 @@
 uint64_t overlays_loaded_mask(void);          /* dispatch.c: bit n = overlay n is in memory */
 
 static int g_on = 1;
-static int g_need_hp = 3, g_always;                                  /* enemy_info.ini: defeats for HP and MP */
+static int g_need_hp = 3, g_always;                                  /* enemy_info.ini: defeats for HP, MP, EXP and gold */
+static int g_eye = 1;                                                /* enemy_info.ini: what Eye for Trouble teaches */
 static int g_reveal_all;                                             /* the cheat: everything shown at once */
 static char g_learned_path[1024] = "enemy_info_learned.txt";
 
@@ -64,15 +65,18 @@ static const char* const INI_TEXT =
     "# DQIX enemy info (Mods > Enemy info in battles): the panel with the enemies' HP, weaknesses and resistances.\n"
     "# Each element and status effect is learned by trying it on that monster once (hit or resisted), each drop\n"
     "# once it has dropped; per monster, for all save files (enemy_info_learned.txt).\n"
-    "# How many times a monster must have been defeated before its HP and MP show\n"
+    "# How many times a monster must have been defeated before its HP, MP, EXP and gold show\n"
     "defeats_hp_mp = %d\n"
+    "# How many of a monster's elements and status effects not known yet Eye for Trouble teaches, at random\n"
+    "# (when it works on that monster; 0: none)\n"
+    "eye_for_trouble = %d\n"
     "# When it shows: examine (while the battle's Examine message is open) or always (the whole battle)\n"
     "show = %s\n"
-    "# Cheat: show every monster's resistances, HP and MP at once, without trying or defeats: 1 or 0\n"
+    "# Cheat: show everything of every monster at once, without trying or defeats: 1 or 0\n"
     "# (what was learned stays; set it back to 0 and the panel shows only that again)\n"
     "reveal_all = %d\n"
     "# (this file's version, for updates of the defaults)\n"
-    "version = 5\n";
+    "version = 6\n";
 
 static void learned_load(void);
 static void learned_save(void);
@@ -87,7 +91,7 @@ void enemy_info_load(const char* path) {
     FILE* f = fopen(path, "r");
     if (!f) {                                                   /* not there yet: write it with the defaults */
         f = fopen(path, "w");
-        if (f) { fprintf(f, INI_TEXT, g_need_hp, g_always ? "always" : "examine", g_reveal_all); fclose(f); }
+        if (f) { fprintf(f, INI_TEXT, g_need_hp, g_eye, g_always ? "always" : "examine", g_reveal_all); fclose(f); }
         learned_load();
         return;
     }
@@ -103,13 +107,14 @@ void enemy_info_load(const char* path) {
         /* (uses_elements, uses_status: versions 2-4, how many tries; one is enough now) */
         else if (!strcmp(key, "version")) version = v;
         else if (!strcmp(key, "reveal_all")) g_reveal_all = v != 0;
+        else if (!strcmp(key, "eye_for_trouble")) g_eye = v;
     }
     fclose(f);
     g_need_hp = hp;
-    if (version < 5) {                         /* an older file: written again in this version's form */
+    if (version < 6) {                         /* an older file: written again in this version's form */
         if (version < 3 && (!has_unlock || (version < 2 && hp == 10))) g_need_hp = 3;   /* (the defeat version's 1, the old default 10: now 3) */
         f = fopen(path, "w");
-        if (f) { fprintf(f, INI_TEXT, g_need_hp, g_always ? "always" : "examine", g_reveal_all); fclose(f); }
+        if (f) { fprintf(f, INI_TEXT, g_need_hp, g_eye, g_always ? "always" : "examine", g_reveal_all); fclose(f); }
     }
     learned_load();
 }
@@ -629,22 +634,26 @@ void enemy_info_damage(const Cpu* c) {
 }
 
 /* func_ov024_021dfe9c (wrap.txt), Eye for Trouble (effect handler 45): (battle, r1 the user, r2 the target).
- * It returns 0 if it did nothing. When it works the panel learns one more thing about that monster: one of
- * its elements or status effects not known yet, chosen at random. (The game itself marks the monster for its
+ * It returns 0 if it did nothing. When it works the panel learns more about that monster: eye_for_trouble
+ * (enemy_info.ini, default 1) of its elements or status effects not known yet, chosen at random. (The game itself marks the monster for its
  * Defeated Monster List; after the battle is won the list knows both drops, see list_word.) */
 void wrap_eye_orig(Cpu* c);
 void wrap_eye(Cpu* c) {
     int id = monster_id(c->r[2]);
     wrap_eye_orig(c);
-    if (!id || !c->r[0] || g_reveal_all) return;
+    if (!id || !c->r[0] || g_reveal_all || g_eye <= 0) return;
     int pool[N_RES], n = 0;
     for (int e = 0; e < N_RES; e++) if (RES_NAME(e) && e != 7 && !tried(id, e + 1)) pool[n++] = e + 1;
     static int log = -1; if (log < 0) log = getenv("DQIX_ENEMYINFO") != NULL;
-    if (log) fprintf(stderr, "eye f%llu target id %d unknown %d\n", (unsigned long long)g_frame, id, n);
-    if (!n) return;
+    if (log) fprintf(stderr, "eye f%llu target id %d unknown %d teaches %d\n", (unsigned long long)g_frame, id, n, g_eye < n ? g_eye : n);
     uint32_t r = (uint32_t)(g_frame * 2654435761u) ^ (uint32_t)rand();
-    learn(id, pool[r % (uint32_t)n]);
-    if (log) fprintf(stderr, "eye learned type\n");
+    for (int k = 0; k < g_eye && n > 0; k++) {                  /* g_eye of them, each picked from what is left */
+        r = r * 1103515245u + 12345u;
+        int p = (int)((r >> 8) % (uint32_t)n);
+        learn(id, pool[p]);
+        if (log) fprintf(stderr, "eye learned type %d\n", pool[p]);
+        pool[p] = pool[--n];
+    }
 }
 
 /* func_ov023_021f454c (wrap.txt): works out the battle's drops when it is won. Its object (r0) keeps
@@ -841,8 +850,8 @@ const uint8_t* enemy_info_draw(int ww, int wh, int* rect) {
             snprintf(t + o, sizeof t - o, "     %s ?/?", g_mpw);
             y = line(pad, y, tw, sp, GREY, t);
         }
-        {   /* EXP and gold, once defeated (the game says them after the battle) */
-            int know = g_reveal_all || d >= 1;
+        {   /* EXP and gold, after the same defeats as HP and MP */
+            int know = g_reveal_all || d >= g_need_hp;
             char e[96];
             if (know) snprintf(e, sizeof e, "%s %u     %u %s", g_expw, (unsigned)mo->exp, (unsigned)mo->gold, g_goldw);
             else snprintf(e, sizeof e, "%s ?     ? %s", g_expw, g_goldw);
