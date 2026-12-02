@@ -5,8 +5,10 @@
  * has been tried on that monster (an attack, spell or skill of that element or
  * effect, which hit or was resisted; once is enough), per monster and kept for
  * all save files in enemy_info_learned.txt; the HP and MP after 3 defeats (the
- * Defeated Monster List's count); each of its two drops once it has dropped it,
- * with its chance. enemy_info.ini sets the defeats; reveal_all = 1 (a cheat, off by
+ * Defeated Monster List's count); its EXP and gold once defeated; each of its
+ * two drops once it has dropped it (or the game's own list knows it: obtained
+ * before, dropped or stolen, or Eye for Trouble used on it), with its chance.
+ * enemy_info.ini sets the defeats; reveal_all = 1 (a cheat, off by
  * default) shows everything at once, without trying, defeats or drops.
  * Nothing about the monsters is kept in this project: everything comes from
  * the player's ROM and the game's memory.
@@ -133,6 +135,7 @@ static int examining(void) {
 typedef struct {
     char name[64]; uint8_t res[N_RES]; uint16_t list; uint8_t have, fam;   /* fam: 0-12, 13 the game's ??? */
     uint16_t drop[2]; uint8_t dcls[2]; char dname[2][48];               /* the two drops: item, chance class 0-7, name */
+    uint32_t exp; uint16_t gold;                                        /* what defeating it earns */
 } Mon;
 static Mon* g_mon;
 static int g_mon_lang = -1;
@@ -141,7 +144,7 @@ static uint32_t rd32(const uint8_t* p) { return (uint32_t)p[0] | (uint32_t)p[1] 
 static uint32_t rd16(const uint8_t* p) { return (uint32_t)p[0] | (uint32_t)p[1] << 8; }
 
 /* The game's own words (load_words): the status effects' names (by resistance byte), the families, HP and MP. */
-static char g_st[N_RES][48], g_fam[13][48], g_hpw[16] = "?", g_mpw[16] = "?";
+static char g_st[N_RES][48], g_fam[13][48], g_hpw[16] = "?", g_mpw[16] = "?", g_expw[16] = "Exp.", g_goldw[8] = "G";
 
 /* One of the game's text tables (str_*.nat, strstd_*.nat): a word (bits 0-11 the number of entries),
  * then (number, offset) word pairs, then the texts; entry `id` decoded into out ("" if not there). */
@@ -157,10 +160,32 @@ static void nat_text(const uint8_t* d, uint32_t len, uint32_t id, char* out, siz
     }
 }
 
+/* One of the game's string files (bm_*.bin: script ops, see dq9_rom_modding docs/formats/text.md): four words
+ * (the number of ops, where the texts start, ...), then ops from +16; op 0x67 with 2 words is (number, offset of
+ * its text from that start); entry `id` copied raw (a tag such as <G> kept), "" if not there. */
+static void bin_text(const uint8_t* d, uint32_t len, uint32_t id, char* out, size_t cap) {
+    out[0] = 0;
+    if (!d || len < 16) return;
+    uint32_t start = rd32(d + 4);
+    for (uint32_t p = 16; p + 4 <= start && p + 4 <= len; ) {
+        uint32_t op = rd16(d + p), n = d[p + 2], hdr = (3 + (n + 3) / 4 + 3) / 4 * 4;
+        if (op == 0xFFFF) break;
+        if (op == 0x67 && n == 2 && p + hdr + 8 <= len && rd32(d + p + hdr) == id) {
+            int32_t off = (int32_t)rd32(d + p + hdr + 4);
+            uint32_t a = start + (uint32_t)off;
+            if (off >= 0 && a < len && memchr(d + a, 0, len - a)) snprintf(out, cap, "%s", (const char*)d + a);
+            return;
+        }
+        p += hdr + 4 * n;
+    }
+}
+
 /* The game's own words the panel uses, from the ROM in the game's language (code: en, fr, ...):
  *   the families: data/bin/menu/str_sml.gp2, str_sml_<lang>.nat, entries 0-12 (the Defeated
  *     Monster List's "Slime Family" ...; 13 is its ???);
  *   HP and MP: data/bin/strstd.gp2, strstd_<lang>.nat, entries 201 and 202;
+ *   EXP: data/bin/menu/bm_tuyo.gp2, bm_tuyo_<lang>.bin, entry 15 ("Exp.", "Ep"...); gold: the coin
+ *     after a price, data/bin/menu/bm_shop.gp2, bm_shop_<lang>.bin, entry 2 (the tag <G> or <O>: its letter);
  *   the status effects with a spell or skill of their own: that action's name, data/prm/actdt_a.gp2
  *     and actdt_b.gp2, actdt_<a|b>_<lang>.nat (0x3C bytes an action: +0 its name's offset in the
  *     texts after the records, +4 bits 0-11 its number). See dq9_rom_modding docs/formats/actions.md. */
@@ -185,6 +210,20 @@ static void load_words(const char* code) {
     if (!g_hpw[0]) snprintf(g_hpw, sizeof g_hpw, "?");
     if (!g_mpw[0]) snprintf(g_mpw, sizeof g_mpw, "?");
     free(d);
+    {   char raw[48];
+        g = rom_file("data/bin/menu/bm_tuyo.gp2", &glen);
+        snprintf(file, sizeof file, "bm_tuyo_%s.bin", code);
+        d = g ? gpc_file(g, glen, file, &len) : NULL;
+        bin_text(d, len, 15, raw, sizeof raw);
+        if (raw[0] && !strchr(raw, '<')) decode_name(raw, g_expw, sizeof g_expw); else snprintf(g_expw, sizeof g_expw, "Exp.");
+        free(d);
+        g = rom_file("data/bin/menu/bm_shop.gp2", &glen);
+        snprintf(file, sizeof file, "bm_shop_%s.bin", code);
+        d = g ? gpc_file(g, glen, file, &len) : NULL;
+        bin_text(d, len, 2, raw, sizeof raw);
+        if (raw[0] == '<' && raw[1] > ' ' && raw[2] == '>') snprintf(g_goldw, sizeof g_goldw, "%c", raw[1]); else snprintf(g_goldw, sizeof g_goldw, "G");
+        free(d);
+    }
     /* the drops' item names: data/prm/itemname.gp2, itemname_<lang>.nat (16 bytes an item: +0 its
      * name's offset in the texts after the records, +12 its number) */
     g = rom_file("data/prm/itemname.gp2", &glen);
@@ -250,6 +289,7 @@ static void load(int language) {
                 memcpy(g_mon[id].res, r + 108, N_RES); g_mon[id].have = 1;
                 g_mon[id].drop[0] = (uint16_t)rd16(r + 4); g_mon[id].drop[1] = (uint16_t)rd16(r + 6);   /* +4, +6: the drops */
                 g_mon[id].dcls[0] = r[2] & 7; g_mon[id].dcls[1] = r[3] & 7;                           /* +2, +3: their chance classes */
+                g_mon[id].exp = rd32(r + 8); g_mon[id].gold = (uint16_t)rd16(r + 12);                   /* +8 EXP, +12 gold */
             }
         }
     }
@@ -375,10 +415,16 @@ static int collect(Group* gr, int max) {
     return ng;
 }
 
-static int defeats(int id) {
+/* The monster's word in the Defeated Monster List (0 if it has none): bits 0-9 how often it was defeated,
+ * bit 10 Eye for Trouble was used on it (the list then shows both drops), bits 11-17 / 18-24 how often its
+ * first / second drop was obtained (dropped or stolen; up to 99). See dq9_rom_modding docs/formats/monsters.md. */
+static uint32_t list_word(int id) {
     if (!g_mon || id <= 0 || id >= MAX_ID || !g_mon[id].list) return 0;
-    return (int)(r32(DEFEATED + 4u * (g_mon[id].list - 1u)) & 0x3FF);
+    return r32(DEFEATED + 4u * (g_mon[id].list - 1u));
 }
+static int defeats(int id) { return (int)(list_word(id) & 0x3FF); }
+/* A drop (0 / 1) the game's own list knows: obtained at least once, or Eye for Trouble used. */
+static int list_knows_drop(int id, int k) { uint32_t w = list_word(id); return (w & 0x400) || ((w >> (11 + 7 * k)) & 0x7F); }
 
 /* One kind (0 weak, 1 resists, 2 immune) over a range of resistances, grouped by how much:
  * "Weak +50%: Blast" or "Resists 50%: Dazzle, Snooze · 25%: Fuddle, Fizzle"; "" if none. */
@@ -450,6 +496,18 @@ static void learned_save(void) {
 }
 
 static int tried(int id, int type) { return g_tried && id > 0 && id < MAX_ID && type > 0 && type < N_SLOT ? g_tried[id][type] : 0; }
+static void learn(int id, int type) {
+    if (!g_tried) { learned_load(); if (!g_tried) return; }
+    if (id > 0 && id < MAX_ID && type > 0 && type < N_SLOT && !g_tried[id][type]) { g_tried[id][type] = 1; g_tried_dirty = 1; }
+}
+/* The drops the game's own Defeated Monster List knows (obtained before, or Eye for Trouble): learned too,
+ * so they are kept for the other save files as well. */
+static void sync_list(const Group* gr, int ng) {
+    for (int k = 0; k < ng; k++)
+        for (int j = 0; j < 2; j++)
+            if (list_knows_drop(gr[k].id, j) && !tried(gr[k].id, DROP_SLOT + j)) learn(gr[k].id, DROP_SLOT + j);
+}
+
 
 /* func_ov000_02156b38(battle, r1 combatant, r2 type): every resistance check of the battle code.
  * Counted when the combatant is a monster (flags 0x80, not 0x800: the party has 0x800) and the
@@ -636,8 +694,9 @@ const uint8_t* enemy_info_draw(int ww, int wh, int* rect) {
 
     /* what it would show: if nothing changed (nor the window's size), the old layer stays */
     char sig[2048]; size_t so = (size_t)snprintf(sig, sizeof sig, "%d %d %d %d|", ww, wh, g_need_hp, g_reveal_all);
+    sync_list(gr, ng);
     for (int k = 0; k < ng && so < sizeof sig - 64; k++) {
-        so += (size_t)snprintf(sig + so, sizeof sig - so, "%d:%d:%d:%d:", gr[k].id, defeats(gr[k].id), gr[k].mp, gr[k].n);
+        so += (size_t)snprintf(sig + so, sizeof sig - so, "%d:%u:%d:%d:", gr[k].id, (unsigned)list_word(gr[k].id), gr[k].mp, gr[k].n);
         for (int t = 1; t < N_TYPE && so < sizeof sig - 4; t++) sig[so++] = tried(gr[k].id, t) ? '1' : '0';
         for (int t = DROP_SLOT; t < N_SLOT && so < sizeof sig - 4; t++) sig[so++] = tried(gr[k].id, t) ? '1' : '0';
         for (int j = 0; j < gr[k].n && so < sizeof sig - 16; j++) so += (size_t)snprintf(sig + so, sizeof sig - so, ",%d", gr[k].hp[j]);
@@ -696,6 +755,13 @@ const uint8_t* enemy_info_draw(int ww, int wh, int* rect) {
                 o += (size_t)snprintf(t + o, sizeof t - o, "%s%s%s?/?", j ? "   " : g_hpw, j ? "" : " ", gr[k].n > 1 ? (char[]){ (char)('A' + j), ' ', 0 } : "");
             snprintf(t + o, sizeof t - o, "     %s ?/?", g_mpw);
             y = line(pad, y, tw, sp, GREY, t);
+        }
+        {   /* EXP and gold, once defeated (the game says them after the battle) */
+            int know = g_reveal_all || d >= 1;
+            char e[96];
+            if (know) snprintf(e, sizeof e, "%s %u     %u %s", g_expw, (unsigned)mo->exp, (unsigned)mo->gold, g_goldw);
+            else snprintf(e, sizeof e, "%s ?     ? %s", g_expw, g_goldw);
+            y = line(pad, y, tw, sp, know ? SOFT : GREY, e);
         }
         {                                          /* the elements: 7 cells in a fixed order */
             int gap = (int)(px * 0.2f); if (gap < 2) gap = 2;
@@ -812,12 +878,14 @@ void enemy_info_log(void) {
     load(g_fw_language);
     if (!g_mon) return;
     Group gr[8]; int ng = collect(gr, 8);
+    sync_list(gr, ng);
     for (int k = 0; k < ng; k++) {
         const Mon* mo = gr[k].id < MAX_ID ? &g_mon[gr[k].id] : NULL;
         char w[256], r[256], i[256], sw[256], sr[256], si[256];
         if (!mo) continue;
         res_line(w, sizeof w, "weak ", mo->res, 0, 6, 0); res_line(r, sizeof r, "resists ", mo->res, 0, 6, 1); res_line(i, sizeof i, "immune ", mo->res, 0, 6, 2);
         res_line(sw, sizeof sw, "s-weak ", mo->res, 7, N_RES - 1, 0); res_line(sr, sizeof sr, "s-resists ", mo->res, 7, N_RES - 1, 1); res_line(si, sizeof si, "s-immune ", mo->res, 7, N_RES - 1, 2);
+        fprintf(stderr, "enemyinfo f%llu id %d list word %08x exp %u gold %u (%s, %s)\n", (unsigned long long)g_frame, gr[k].id, (unsigned)list_word(gr[k].id), (unsigned)mo->exp, (unsigned)mo->gold, g_expw, g_goldw);
         fprintf(stderr, "enemyinfo f%llu id %d drops: %s (class %d, 1/%u, seen %d) / %s (class %d, 1/%u, seen %d)\n", (unsigned long long)g_frame, gr[k].id,
                 mo->dname[0], mo->dcls[0], (unsigned)g_chance[mo->dcls[0]], tried(gr[k].id, DROP_SLOT), mo->dname[1], mo->dcls[1], (unsigned)g_chance[mo->dcls[1]], tried(gr[k].id, DROP_SLOT + 1));
         char tr[N_TYPE + 1]; for (int t = 1; t < N_TYPE; t++) tr[t - 1] = tried(gr[k].id, t) ? (char)('0' + (tried(gr[k].id, t) > 9 ? 9 : tried(gr[k].id, t))) : '.'; tr[N_TYPE - 1] = 0;
