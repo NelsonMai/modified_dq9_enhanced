@@ -3901,9 +3901,12 @@ static void do_action(int id) {
         notice(g_battle_log ? "Battle log on: the current battle's lines in the top right corner (mods/battle_log.ini)" : "Battle log off");
         break;
     case MI_BLOGFILE: {
-        FILE* f = fopen(battle_log_file(), "a");                 /* (made if there's none yet, so it opens) */
-        if (f) fclose(f);
-        open_folder(battle_log_file());
+        const char* p = battle_log_file();                       /* the newest battle's file (none yet: battle_log.ini) */
+#ifndef _WIN32
+        char full[1400], cwd[1024];                              /* (a file:// link needs the full path) */
+        if (p[0] != '/' && getcwd(cwd, sizeof cwd)) { snprintf(full, sizeof full, "%s/%s", cwd, p); p = full; }
+#endif
+        open_folder(p);
         break;
     }
     case MI_TMEDIT:                                              /* adds the party's names and what they wear, then opens it */
@@ -3956,8 +3959,8 @@ static void do_action(int id) {
             "(the enemy info takes its place while Examine is open): the party's lines light blue, the monsters' orange, numbers "
             "yellow, a line between the turns. The whole battle is kept: the mouse wheel over the panel or Page Up / Page Down "
             "scroll back, End follows the battle again. mods/battle_log.ini sets how many lines the panel shows, and "
-            "keep_file = 1 also keeps the last 5 battles with the date and time: the latest in mods/battle_log.txt, the ones before "
-            "in battle_log.1.txt to battle_log.4.txt.\n\n"
+            "keep_file = 1 also keeps the last 5 battles in the mods folder, each in a file named after the time it was saved "
+            "(battle_log_2026-12-03_13-34-22.txt).\n\n"
             "Transmog: a character looks as if they wore other equipment, while what they really wear (and every number) stays the same. "
             "Choose the looks opens transmog.ini with each character you have met, a line per slot and what is worn there; "
             "replace \"worn\" with an item's number (Item numbers for transmog lists them all, from your game), "

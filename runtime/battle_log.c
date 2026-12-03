@@ -7,9 +7,8 @@
  * battle is kept: the mouse wheel over the panel, Page Up / Page Down scroll
  * back, End (or scrolling down) follows the battle again. battle_log.ini sets
  * how many lines the panel shows, and keep_file = 1 also keeps the last 5
- * battles, with the date and time: the latest in battle_log.txt, the ones
- * before in battle_log.1.txt to battle_log.4.txt (all in the mods folder next
- * to the game).
+ * battles, each in a file named after the time it was saved
+ * (battle_log_2026-12-03_13-34-22.txt, in the mods folder next to the game).
  *
  * The lines are the game's own, read as it shows them (nothing about the game
  * is kept in this project): the text system's message object, the word at
@@ -23,11 +22,17 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <sys/stat.h>
 #include "battle_log.h"
 #include "enemy_info.h"
 #include "nds.h"
 #include "romfs.h"
 #include "text.h"
+#ifdef _WIN32
+#include <windows.h>                          /* (FindFirstFileA: the battles' files) */
+#else
+#include <dirent.h>
+#endif
 
 uint64_t overlays_loaded_mask(void);          /* dispatch.c: bit n = overlay n is in memory */
 
@@ -38,27 +43,30 @@ uint64_t overlays_loaded_mask(void);          /* dispatch.c: bit n = overlay n i
 
 static int g_on = 1;
 static int g_lines = 10, g_file = 0;          /* battle_log.ini */
-static char g_file_path[1024] = "battle_log.txt";
+static char g_dir[1024] = "";                 /* the ini's folder (mods/): the battles' files go there */
+static char g_ini_path[1024] = "battle_log.ini";
+static char g_newest[1100];
+static void files_convert(void);
 
 void battle_log_set(int on) { g_on = on; }
-const char* battle_log_file(void) { return g_file_path; }
 
 static const char* const INI_TEXT =
     "# DQIX battle log (Mods > Battle log): the lines the game shows in battles, in order.\n"
     "# How many of the last lines the panel in the top right corner shows (0: no panel)\n"
     "lines = %d\n"
-    "# Also keep the last 5 battles in files next to this one, with the date and time: the latest in battle_log.txt,\n"
-    "# the ones before in battle_log.1.txt (the one before it) to battle_log.4.txt (the oldest): 1 or 0\n"
-    "# (0: only the current battle, in the panel)\n"
+    "# Also keep the last 5 battles in files next to this one, each named after the time it was saved,\n"
+    "# e.g. battle_log_2026-12-03_13-34-22.txt (a sixth deletes the oldest): 1 or 0 (0: only the current battle, in the panel)\n"
     "keep_file = %d\n"
-    "version = 2\n";
+    "version = 3\n";
 
 void battle_log_load(const char* path) {
-    {   /* battle_log.txt in the ini's folder */
+    {   /* the battles' files: in the ini's folder */
         const char* sl = strrchr(path, '/'); const char* bs = strrchr(path, '\\'); if (bs > sl) sl = bs;
         int n = sl ? (int)(sl - path + 1) : 0;
-        snprintf(g_file_path, sizeof g_file_path, "%.*sbattle_log.txt", n, path);
+        snprintf(g_dir, sizeof g_dir, "%.*s", n, path);
+        snprintf(g_ini_path, sizeof g_ini_path, "%s", path);
     }
+    files_convert();
     FILE* f = fopen(path, "r");
     if (!f) {                                                   /* not there yet: write it with the defaults */
         f = fopen(path, "w");
@@ -76,7 +84,7 @@ void battle_log_load(const char* path) {
         else if (!strcmp(key, "version")) version = v;
     }
     fclose(f);
-    if (!has_keep || version < 2) {                             /* an earlier version's file: written again, its values kept */
+    if (!has_keep || version < 3) {                             /* an earlier version's file: written again, its values kept */
         f = fopen(path, "w");
         if (f) { fprintf(f, INI_TEXT, g_lines, g_file); fclose(f); }
     }
@@ -133,8 +141,7 @@ static const char* turn_word(void) {
 }
 
 /* keep_file = 1: the battle's lines collected here and written when it ends (no file opened during a
- * battle), each battle in a file of its own: the latest in battle_log.txt, the four before in
- * battle_log.1.txt (the newest of them) to battle_log.4.txt (the oldest); a sixth drops the oldest. */
+ * battle), each battle in a file of its own, the last 5 kept (see files_list below). */
 static char* g_pending; static size_t g_pend_n, g_pend_cap;
 static void file_line(const char* s, int heading) {
     if (!g_file) return;
@@ -154,33 +161,94 @@ static void file_line(const char* s, int heading) {
     }
     memcpy(g_pending + g_pend_n, tmp, n + 1); g_pend_n += n;
 }
-static int file_exists(const char* path) {
-    FILE* f = fopen(path, "r");
-    if (f) fclose(f);
-    return f != NULL;
+/* The battles' files: battle_log_<date>_<time>.txt, named after the time each was saved (with - for
+ * the time's colons, which Windows doesn't allow in names), so that sorted by name they are sorted by
+ * time. Two in the same second: _2, _3 .. after the time (which sorts after it too). */
+#define KEEP 5
+#define PREFIX "battle_log_"
+static int is_ours(const char* name) {                          /* battle_log_YYYY-MM-DD_HH-MM-SS[_N].txt */
+    size_t l = strlen(name), p = sizeof PREFIX - 1;
+    if (l < p + 19 + 4 || strncmp(name, PREFIX, p) || strcmp(name + l - 4, ".txt")) return 0;
+    for (int i = 0; i < 19; i++) {
+        char c = name[p + i];
+        if (i == 4 || i == 7 || i == 13 || i == 16 ? c != '-' : i == 10 ? c != '_' : (c < '0' || c > '9')) return 0;
+    }
+    return 1;
 }
-/* battle_log.txt's n-th older one: battle_log.n.txt (n 0: battle_log.txt itself) */
-static void older_name(int n, char* out, size_t cap) {
-    size_t l = strlen(g_file_path);
-    if (!n) { snprintf(out, cap, "%s", g_file_path); return; }
-    if (l >= 4 && !strcmp(g_file_path + l - 4, ".txt")) snprintf(out, cap, "%.*s.%d.txt", (int)(l - 4), g_file_path, n);
-    else snprintf(out, cap, "%s.%d", g_file_path, n);
+static int by_name(const void* a, const void* b) { return strcmp((const char*)a, (const char*)b); }
+/* the battles' files in g_dir, oldest first (names only); how many */
+static int files_list(char (*out)[64], int max) {
+    int n = 0;
+#ifdef _WIN32
+    char pat[1100]; snprintf(pat, sizeof pat, "%s" PREFIX "*.txt", g_dir);
+    WIN32_FIND_DATAA fd; HANDLE h = FindFirstFileA(pat, &fd);
+    if (h == INVALID_HANDLE_VALUE) return 0;
+    do {
+        if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) && is_ours(fd.cFileName) && strlen(fd.cFileName) < 64 && n < max)
+            strcpy(out[n++], fd.cFileName);
+    } while (FindNextFileA(h, &fd));
+    FindClose(h);
+#else
+    DIR* d = opendir(g_dir[0] ? g_dir : ".");
+    if (!d) return 0;
+    struct dirent* e;
+    while ((e = readdir(d)))
+        if (is_ours(e->d_name) && strlen(e->d_name) < 64 && n < max) strcpy(out[n++], e->d_name);
+    closedir(d);
+#endif
+    qsort(out, (size_t)n, sizeof out[0], by_name);
+    return n;
+}
+/* the oldest deleted until KEEP are left */
+static void files_prune(void) {
+    static char names[256][64];
+    int n = files_list(names, 256);
+    for (int i = 0; i + KEEP < n; i++) {
+        char p[1100]; snprintf(p, sizeof p, "%s%s", g_dir, names[i]); remove(p);
+    }
+}
+/* a free name for a file saved at t */
+static void file_name(time_t t, char* out, size_t cap) {
+    struct tm* tm = localtime(&t); char d[32] = "0000-00-00_00-00-00";
+    if (tm) strftime(d, sizeof d, "%Y-%m-%d_%H-%M-%S", tm);
+    snprintf(out, cap, "%s" PREFIX "%s.txt", g_dir, d);
+    for (int k = 2; k < 100; k++) {
+        FILE* f = fopen(out, "r");
+        if (!f) return;
+        fclose(f);
+        snprintf(out, cap, "%s" PREFIX "%s_%d.txt", g_dir, d, k);
+    }
+}
+/* The earlier versions' files (battle_log.txt, then battle_log.1.txt .. .4.txt): given names of the new
+ * kind, from when they were last written. */
+static void files_convert(void) {
+    static const char* const OLD[] = { "battle_log.txt", "battle_log.1.txt", "battle_log.2.txt", "battle_log.3.txt", "battle_log.4.txt" };
+    int any = 0;
+    for (int i = 0; i < 5; i++) {
+        char from[1100], to[1100]; struct stat st;
+        snprintf(from, sizeof from, "%s%s", g_dir, OLD[i]);
+        if (stat(from, &st) != 0) continue;
+        file_name(st.st_mtime, to, sizeof to);
+        if (rename(from, to) == 0) any = 1;
+    }
+    if (any) files_prune();
 }
 static void file_flush(void) {
     if (!g_pend_n) return;
-    char a[1100], b[1100];
-    int moved = 1;                                              /* the oldest goes, the others one further: */
-    for (int n = 3; n >= 0; n--) {
-        older_name(n, a, sizeof a); older_name(n + 1, b, sizeof b);
-        if (!file_exists(a)) continue;                          /* (none there: the one after it stays) */
-        remove(b);                                              /* (rename doesn't replace on Windows) */
-        if (rename(a, b) != 0 && n == 0) moved = 0;             /* (Windows: open in another program) added to, not written over */
-    }
-    const char* p = g_pending;
-    if (moved) while (*p == '\n') p++;                          /* (a file of its own: without the blank line before the heading) */
-    FILE* f = fopen(g_file_path, moved ? "w" : "a");
+    const char* p = g_pending; while (*p == '\n') p++;          /* (without the blank line before the heading) */
+    char path[1100]; file_name(time(NULL), path, sizeof path);
+    FILE* f = fopen(path, "w");
     if (f) { fwrite(p, 1, g_pend_n - (size_t)(p - g_pending), f); fclose(f); }
     g_pend_n = 0;
+    files_prune();
+}
+/* the newest battle's file, or (none yet) battle_log.ini */
+const char* battle_log_file(void) {
+    static char names[256][64];
+    int n = files_list(names, 256);
+    if (n) snprintf(g_newest, sizeof g_newest, "%s%s", g_dir, names[n - 1]);
+    else snprintf(g_newest, sizeof g_newest, "%s", g_ini_path);
+    return g_newest;
 }
 void battle_log_save(void) { file_flush(); }
 
