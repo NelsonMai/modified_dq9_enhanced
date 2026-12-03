@@ -190,7 +190,7 @@ const MenuItem g_menu_items[] = {
         SEP,
         IT(MI_ENEMYINFO, "&Enemy info in battles: HP, weaknesses and resistances (learned by trying them)", NULL),
         IT(MI_BATTLELOG, "&Battle log: the current battle's lines in a panel", NULL),
-        IT(MI_BLOGFILE, "Open mods/battle_log.t&xt (mods/battle_log.ini: keep_file = 1)", NULL),
+        IT(MI_BLOGFILE, "Open mods/battle_log.t&xt, the last battle (mods/battle_log.ini: keep_file = 1)", NULL),
         SEP,
         IT(MI_MODS_HELP, "&What is this?", NULL),
     END,
