@@ -5,9 +5,11 @@
  * it starts empty with each battle. The party's lines light blue, the
  * monsters' orange, numbers yellow, a line between the turns; the whole
  * battle is kept: the mouse wheel over the panel, Page Up / Page Down scroll
- * back, End (or scrolling down) follows the battle again. battle_log.ini sets how many lines the
- * panel shows, and keep_file = 1 also writes every battle to battle_log.txt
- * (both in the mods folder next to the game), with the date and time.
+ * back, End (or scrolling down) follows the battle again. battle_log.ini sets
+ * how many lines the panel shows, and keep_file = 1 also keeps the last 5
+ * battles, with the date and time: the latest in battle_log.txt, the ones
+ * before in battle_log.1.txt to battle_log.4.txt (all in the mods folder next
+ * to the game).
  *
  * The lines are the game's own, read as it shows them (nothing about the game
  * is kept in this project): the text system's message object, the word at
@@ -45,8 +47,11 @@ static const char* const INI_TEXT =
     "# DQIX battle log (Mods > Battle log): the lines the game shows in battles, in order.\n"
     "# How many of the last lines the panel in the top right corner shows (0: no panel)\n"
     "lines = %d\n"
-    "# Also write every battle to battle_log.txt (next to this file), with the date and time: 1 or 0 (0: only the current battle, in the panel)\n"
-    "keep_file = %d\n";
+    "# Also keep the last 5 battles in files next to this one, with the date and time: the latest in battle_log.txt,\n"
+    "# the ones before in battle_log.1.txt (the one before it) to battle_log.4.txt (the oldest): 1 or 0\n"
+    "# (0: only the current battle, in the panel)\n"
+    "keep_file = %d\n"
+    "version = 2\n";
 
 void battle_log_load(const char* path) {
     {   /* battle_log.txt in the ini's folder */
@@ -61,16 +66,17 @@ void battle_log_load(const char* path) {
         return;
     }
     char line[256];
-    int has_keep = 0;
+    int has_keep = 0, version = 0;
     while (fgets(line, sizeof line, f)) {
         char key[64], val[64];
         if (line[0] == '#' || sscanf(line, " %63[a-z_] = %63s", key, val) != 2) continue;
         int v = atoi(val); if (v < 0) v = 0;
         if (!strcmp(key, "lines")) g_lines = v > 40 ? 40 : v;
         else if (!strcmp(key, "keep_file")) { g_file = v != 0; has_keep = 1; }   /* (not "file": the first version wrote file = 1) */
+        else if (!strcmp(key, "version")) version = v;
     }
     fclose(f);
-    if (!has_keep) {                                            /* the first version's file: written again with keep_file */
+    if (!has_keep || version < 2) {                             /* an earlier version's file: written again, its values kept */
         f = fopen(path, "w");
         if (f) { fprintf(f, INI_TEXT, g_lines, g_file); fclose(f); }
     }
@@ -126,8 +132,9 @@ static const char* turn_word(void) {
     return W[lang()];
 }
 
-/* keep_file = 1: the battle's lines collected here and written to battle_log.txt when it ends
- * (no file opened during a battle) */
+/* keep_file = 1: the battle's lines collected here and written when it ends (no file opened during a
+ * battle), each battle in a file of its own: the latest in battle_log.txt, the four before in
+ * battle_log.1.txt (the newest of them) to battle_log.4.txt (the oldest); a sixth drops the oldest. */
 static char* g_pending; static size_t g_pend_n, g_pend_cap;
 static void file_line(const char* s, int heading) {
     if (!g_file) return;
@@ -147,10 +154,24 @@ static void file_line(const char* s, int heading) {
     }
     memcpy(g_pending + g_pend_n, tmp, n + 1); g_pend_n += n;
 }
+/* battle_log.txt's n-th older one: battle_log.n.txt (n 0: battle_log.txt itself) */
+static void older_name(int n, char* out, size_t cap) {
+    size_t l = strlen(g_file_path);
+    if (!n) { snprintf(out, cap, "%s", g_file_path); return; }
+    if (l >= 4 && !strcmp(g_file_path + l - 4, ".txt")) snprintf(out, cap, "%.*s.%d.txt", (int)(l - 4), g_file_path, n);
+    else snprintf(out, cap, "%s.%d", g_file_path, n);
+}
 static void file_flush(void) {
     if (!g_pend_n) return;
-    FILE* f = fopen(g_file_path, "a");
-    if (f) { fwrite(g_pending, 1, g_pend_n, f); fclose(f); }
+    char a[1100], b[1100];
+    older_name(4, b, sizeof b); remove(b);                      /* the oldest goes; the others one further */
+    for (int n = 3; n >= 0; n--) {
+        older_name(n, a, sizeof a); older_name(n + 1, b, sizeof b);
+        remove(b); rename(a, b);                                /* (Windows' rename doesn't replace) */
+    }
+    const char* p = g_pending; while (*p == '\n') p++;          /* (the first line: the heading, without the blank line before it) */
+    FILE* f = fopen(g_file_path, "w");
+    if (f) { fwrite(p, 1, g_pend_n - (size_t)(p - g_pending), f); fclose(f); }
     g_pend_n = 0;
 }
 void battle_log_save(void) { file_flush(); }
