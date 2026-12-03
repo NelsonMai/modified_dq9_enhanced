@@ -57,14 +57,6 @@ static int g_on = 1;
 static int g_need_hp = 3, g_always;                                  /* enemy_info.ini: defeats for HP, MP, EXP and gold */
 static int g_eye = 5;                                                /* enemy_info.ini: what Eye for Trouble teaches */
 static int g_reveal_all;                                             /* the cheat: everything shown at once */
-static int g_cheat_reveal;                                           /* the same from a cheat menu (enemy_info_cheat_reveal) */
-#define REVEAL_ALL (g_reveal_all || g_cheat_reveal)
-
-/* For cheat menus built into the game (such as DQIX Enhanced AR): "show everything of every monster" as
- * reveal_all = 1 does, without changing enemy_info.ini. Call it once a frame with 1 while the cheat is on, 0
- * when it is off (or once with 0 when the cheats are cleared). Display only: nothing in the game changes, so
- * it is safe on every PC of a session. */
-void enemy_info_cheat_reveal(int on) { g_cheat_reveal = on != 0; }
 static char g_learned_path[1024] = "enemy_info_learned.txt";
 
 void enemy_info_set(int on) { g_on = on; }
@@ -649,7 +641,7 @@ void wrap_eye_orig(Cpu* c);
 void wrap_eye(Cpu* c) {
     int id = monster_id(c->r[2]);
     wrap_eye_orig(c);
-    if (!id || !c->r[0] || REVEAL_ALL || g_eye <= 0) return;
+    if (!id || !c->r[0] || g_reveal_all || g_eye <= 0) return;
     int pool[N_RES], n = 0;
     for (int e = 0; e < N_RES; e++) if (RES_NAME(e) && e != 7 && !tried(id, e + 1)) pool[n++] = e + 1;
     static int log = -1; if (log < 0) log = getenv("DQIX_ENEMYINFO") != NULL;
@@ -803,7 +795,7 @@ const uint8_t* enemy_info_draw(int ww, int wh, int* rect) {
     if (!ng) { g_shown = 0; return NULL; }
 
     /* what it would show: if nothing changed (nor the window's size), the old layer stays */
-    char sig[2048]; size_t so = (size_t)snprintf(sig, sizeof sig, "%d %d %d %d %d|", ww, wh, g_left, g_need_hp, REVEAL_ALL);
+    char sig[2048]; size_t so = (size_t)snprintf(sig, sizeof sig, "%d %d %d %d %d|", ww, wh, g_left, g_need_hp, g_reveal_all);
     sync_list(gr, ng);
     for (int k = 0; k < ng && so < sizeof sig - 64; k++) {
         so += (size_t)snprintf(sig + so, sizeof sig - so, "%d:%u:%d:%d:", gr[k].id, (unsigned)list_word(gr[k].id), gr[k].mp, gr[k].n);
@@ -853,11 +845,11 @@ const uint8_t* enemy_info_draw(int ww, int wh, int* rect) {
         y = ry;
         const Mon* mo = gr[k].id < MAX_ID ? &g_mon[gr[k].id] : NULL;
         int d = defeats(gr[k].id);
-        int know_hp = REVEAL_ALL || d >= g_need_hp, need = g_need_hp;
+        int know_hp = g_reveal_all || d >= g_need_hp, need = g_need_hp;
         /* each element and status effect by itself, once tried (known[] by resistance byte) */
         int known[N_RES], n_known_st = 0, n_st = 0;
         for (int e = 0; e < N_RES; e++) {
-            known[e] = REVEAL_ALL || tried(gr[k].id, e + 1);
+            known[e] = g_reveal_all || tried(gr[k].id, e + 1);
             if (e >= 8 && RES_NAME(e)) { n_st++; n_known_st += known[e]; }
         }
         char t[512];
@@ -967,7 +959,7 @@ const uint8_t* enemy_info_draw(int ww, int wh, int* rect) {
                 int table = g_chance[0] != 0;                           /* (the chance table was found) */
                 if (!it || (table && g_chance[cl] == 0)) continue;      /* (none, or a class that never drops) */
                 any = 1;
-                int seen = REVEAL_ALL || tried(gr[k].id, DROP_SLOT + k2);
+                int seen = g_reveal_all || tried(gr[k].id, DROP_SLOT + k2);
                 char ch[24];
                 if (!table) ch[0] = 0;
                 else {                                          /* 1 in N as a percentage (100/N): 12.5%, 8.3%, 0.52% */
