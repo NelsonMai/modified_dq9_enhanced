@@ -12,7 +12,7 @@
 >   as ?. `mods/enemy_info.ini` sets the defeats and how many unknowns Eye for Trouble reveals, and `reveal_all = 1` (a cheat, off by default) shows everything at
 >   once; what was learned is in `mods/enemy_info_learned.txt` (branch `enemy_info`).
 > - **Mods > Battle log** (off by default): the current battle's lines, in order, in a panel in the top right corner;
->   `mods/battle_log.ini` sets how many, and `keep_file = 1` also keeps the last 5 battles in `mods/battle_log.txt` (the latest) and `battle_log.1.txt` to `battle_log.4.txt`
+>   `mods/battle_log.ini` sets how many, and `keep_file = 1` also keeps the last 5 battles in `mods`, each named after the time it was saved (`battle_log_2026-12-03_13-34-22.txt`)
 >   (branch `enemy_info`). The mods' files of earlier versions, next to the game, are moved into `mods/` by themselves.
 > - **Modified ROMs (ROM hacks)**: the changes of [sackchief/dqix-enhanced#55](https://github.com/sackchief/dqix-enhanced/pull/55):
 >   hacks that add code blocks of their own, European hacks, up to 0.5% of changed calls allowed (listed in
