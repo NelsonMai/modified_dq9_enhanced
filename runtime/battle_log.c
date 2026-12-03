@@ -154,6 +154,11 @@ static void file_line(const char* s, int heading) {
     }
     memcpy(g_pending + g_pend_n, tmp, n + 1); g_pend_n += n;
 }
+static int file_exists(const char* path) {
+    FILE* f = fopen(path, "r");
+    if (f) fclose(f);
+    return f != NULL;
+}
 /* battle_log.txt's n-th older one: battle_log.n.txt (n 0: battle_log.txt itself) */
 static void older_name(int n, char* out, size_t cap) {
     size_t l = strlen(g_file_path);
@@ -164,13 +169,16 @@ static void older_name(int n, char* out, size_t cap) {
 static void file_flush(void) {
     if (!g_pend_n) return;
     char a[1100], b[1100];
-    older_name(4, b, sizeof b); remove(b);                      /* the oldest goes; the others one further */
+    int moved = 1;                                              /* the oldest goes, the others one further: */
     for (int n = 3; n >= 0; n--) {
         older_name(n, a, sizeof a); older_name(n + 1, b, sizeof b);
-        remove(b); rename(a, b);                                /* (Windows' rename doesn't replace) */
+        if (!file_exists(a)) continue;                          /* (none there: the one after it stays) */
+        remove(b);                                              /* (rename doesn't replace on Windows) */
+        if (rename(a, b) != 0 && n == 0) moved = 0;             /* (Windows: open in another program) added to, not written over */
     }
-    const char* p = g_pending; while (*p == '\n') p++;          /* (the first line: the heading, without the blank line before it) */
-    FILE* f = fopen(g_file_path, "w");
+    const char* p = g_pending;
+    if (moved) while (*p == '\n') p++;                          /* (a file of its own: without the blank line before the heading) */
+    FILE* f = fopen(g_file_path, moved ? "w" : "a");
     if (f) { fwrite(p, 1, g_pend_n - (size_t)(p - g_pending), f); fclose(f); }
     g_pend_n = 0;
 }
