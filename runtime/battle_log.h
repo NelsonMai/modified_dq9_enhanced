@@ -14,3 +14,7 @@ void battle_log_save(void);                 /* keep_file = 1: writes what the cu
  * where it goes (x, y, w, h in window pixels; w 0: not shown). */
 const uint8_t* battle_log_draw(int ww, int wh, int* rect);
 void battle_log_layer_size(int* w, int* h);
+/* Scrolling back: notches > 0 older lines, < 0 newer, 0 back to the newest (End). */
+void battle_log_scroll(int notches);
+/* Whether the panel is on the screen now, and where (x, y, w, h in window pixels). */
+int battle_log_shown(int* rect);

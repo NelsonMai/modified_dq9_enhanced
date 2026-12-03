@@ -423,6 +423,18 @@ static int collect(Group* gr, int max) {
     return ng;
 }
 
+/* The names of the kinds of monster in the battle now (the ROM's, in the game's language, as the battle's lines
+ * write them); for the battle log's colours. How many, at most max. */
+int enemy_info_battle_names(char (*out)[64], int max) {
+    if (!g_rom || !(overlays_loaded_mask() & 1) || !valid(r32(GAMESTATE + 8))) return 0;
+    load(g_fw_language);
+    if (!g_mon) return 0;
+    Group gr[8]; int ng = collect(gr, 8), n = 0;
+    for (int k = 0; k < ng && n < max; k++)
+        if (gr[k].id > 0 && gr[k].id < MAX_ID && g_mon[gr[k].id].have && g_mon[gr[k].id].name[0]) snprintf(out[n++], 64, "%s", g_mon[gr[k].id].name);
+    return n;
+}
+
 /* The monster's word in the Defeated Monster List (0 if it has none): bits 0-9 how often it was defeated,
  * bit 10 Eye for Trouble was used on it (the list then shows both drops), bits 11-17 / 18-24 how often its
  * first / second drop was obtained (dropped or stolen; up to 99). See dq9_rom_modding docs/formats/monsters.md. */

@@ -2597,6 +2597,18 @@ static int ingame_dialog_run(const char* title, const char* text, const char* co
     busy = 0;
     return r;
 }
+/* The mouse wheel over the battle log panel scrolls it (3 lines a notch, up: older); 1 if it was over it. */
+static int battle_log_wheel(int notches) {
+    int r[4];
+    if (!notches || !g_win || !battle_log_shown(r) || r[2] <= 0) return 0;
+    int mx, my, ww, wh, dw, dh;
+    SDL_GetMouseState(&mx, &my); SDL_GetWindowSize(g_win, &ww, &wh); SDL_GL_GetDrawableSize(g_win, &dw, &dh);
+    if (ww <= 0 || wh <= 0) return 0;
+    mx = mx * dw / ww; my = my * dh / wh;                       /* (the panel's place is in the drawable's pixels) */
+    if (mx < r[0] || mx >= r[0] + r[2] || my < r[1] || my >= r[1] + r[3]) return 0;
+    battle_log_scroll(notches * 3);
+    return 1;
+}
 static int choice_any(const char* title, const char* text, const char* const* b, int n, int def, int cancel, const char* check, int* checked) {
     int r = ingame_dialog_run(title, text, b, n, def, cancel, check, checked);
     return r != -2 ? r : choice_box(g_win, title, text, b, n, def, cancel, check, checked);
@@ -3941,7 +3953,9 @@ static void do_action(int id) {
             "many defeats it takes and how many unknown weaknesses Eye for Trouble reveals, and show = always keeps the "
             "panel up for the whole battle. \xc3\x97" "1 is as usual: \xc3\x97" "1.5 means it takes half as much again, \xc3\x97" "0.5 half, \xc3\x97" "0 nothing.\n\n"
             "Battle log: the lines the game shows in the current battle, in order, the last ones in a panel in the top right corner "
-            "(the enemy info takes its place while Examine is open). mods/battle_log.ini sets how many lines the panel shows, and "
+            "(the enemy info takes its place while Examine is open): the party's lines light blue, the monsters' orange, numbers "
+            "yellow, a line between the turns. The whole battle is kept: the mouse wheel over the panel or Page Up / Page Down "
+            "scroll back, End follows the battle again. mods/battle_log.ini sets how many lines the panel shows, and "
             "keep_file = 1 also keeps every battle in mods/battle_log.txt with the date and time.\n\n"
             "Transmog: a character looks as if they wore other equipment, while what they really wear (and every number) stays the same. "
             "Choose the looks opens transmog.ini with each character you have met, a line per slot and what is worn there; "
@@ -4326,8 +4340,10 @@ static void handle_events(void) {
         }
         switch (e.type) {
         case SDL_QUIT: quit_ask(); break;
-        case SDL_MOUSEWHEEL:                                     /* free camera: closer / further */
-            if (g_win && e.wheel.windowID == SDL_GetWindowID(g_win) && g_patch_free_camera) {
+        case SDL_MOUSEWHEEL:                                     /* over the battle log: scrolls it back; else the free camera: closer / further */
+            if (!g_win || e.wheel.windowID != SDL_GetWindowID(g_win)) break;
+            if (battle_log_wheel(e.wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -e.wheel.y : e.wheel.y)) break;
+            if (g_patch_free_camera) {
                 free_camera_zoom_wheel(e.wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -e.wheel.y : e.wheel.y);
                 notice("Camera distance %d%%", free_camera_zoom_percent());
             }
@@ -4346,6 +4362,10 @@ static void handle_events(void) {
             }
             if (k == SDL_SCANCODE_RETURN && (e.key.keysym.mod & KMOD_ALT)) { if (in2) { second_window_fullscreen(); settings_save(); } else do_action(MI_FULL); break; }
             int a = controls_key_action(k, e.key.keysym.mod);
+            if (a < 0 && battle_log_shown(NULL) && (k == SDL_SCANCODE_PAGEUP || k == SDL_SCANCODE_PAGEDOWN || k == SDL_SCANCODE_END)) {
+                battle_log_scroll(k == SDL_SCANCODE_END ? 0 : k == SDL_SCANCODE_PAGEUP ? 5 : -5);   /* the battle log: back, forward, the newest */
+                break;
+            }
             if (a == CA_FULL && in2) { second_window_fullscreen(); settings_save(); break; }
             if (a >= 0) hotkey(a);
             break;

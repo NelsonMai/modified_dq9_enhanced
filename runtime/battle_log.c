@@ -2,7 +2,10 @@
  * the current battle ("Riastea casts Crack!", "Does 126 points of damage to
  * the gramarye gruffon.", ...) in order, the last ones in a panel in the top
  * right corner (the enemy info panel takes its place while Examine is open);
- * it starts empty with each battle. battle_log.ini sets how many lines the
+ * it starts empty with each battle. The party's lines light blue, the
+ * monsters' orange, numbers yellow, a line between the turns; the whole
+ * battle is kept: the mouse wheel over the panel, Page Up / Page Down scroll
+ * back, End (or scrolling down) follows the battle again. battle_log.ini sets how many lines the
  * panel shows, and keep_file = 1 also writes every battle to battle_log.txt
  * (both in the mods folder next to the game), with the date and time.
  *
@@ -19,6 +22,7 @@
 #include <string.h>
 #include <time.h>
 #include "battle_log.h"
+#include "enemy_info.h"
 #include "nds.h"
 #include "romfs.h"
 #include "text.h"
@@ -90,11 +94,37 @@ static void message(char* out, int cap) {
 }
 
 /* ---------------------------------------------------------------- the lines */
-#define N_KEEP 64                                               /* this battle's last lines, for the panel */
-static char g_keep[N_KEEP][256];
-static int g_n, g_battle, g_changed = 1;
+/* The whole battle's lines (for scrolling back), each with whose it is: a line starting with a party member's
+ * name is the party's, one starting with one of the battle's monsters (after an article: "The gramarye
+ * gruffon ...") the monsters'; a line with neither ("Does 163 points of damage to ...") goes with the line
+ * before (or the party's once no monster is left: the rewards). Between the turns a line "Turn 1", ...: a turn
+ * starts with the first line after the battle's top menu (Fight / Examine / Flee: the battle menu's +0x18C is
+ * 4, no list open) was shown; the lines before the first menu ("... draws near!") stand above Turn 1. */
+enum { K_PARTY, K_MONSTER, K_TURN };
+typedef struct { char* s; uint8_t kind; } Line;
+#define MAX_LINES 4000                                          /* a battle's (more: the oldest go) */
+static Line* g_keep; static int g_n, g_cap_lines;
+static int g_battle, g_changed = 1, g_turn, g_menu_seen, g_kind = K_PARTY;
+static int g_scroll, g_unseen;                                  /* lines scrolled up from the newest; new ones since */
 static char g_last[MSG_MAX];                                    /* the last message read */
 static char g_before[MSG_MAX];                                  /* the last message before this battle (not its own) */
+
+#define BATTLE_MENU 0x02184290u                                 /* overlay 0: the battle menu (see enemy_info.c) */
+static int top_menu(void) {
+    uint32_t m = r32(BATTLE_MENU);
+    return valid(m) && r8(m + 0x18C) == 4 && !r8(m + 0x346);
+}
+
+/* the turn's word in the game's language (1 English, 2 French, 3 German, 4 Italian, 5 Spanish) */
+static int lang(void) {
+    int l = g_fw_language;
+    if (g_rom_size >= 16 && g_rom[15] == 'E' && (l == 3 || l == 4)) l = 1;
+    return l >= 1 && l <= 5 ? l : 1;
+}
+static const char* turn_word(void) {
+    static const char* const W[] = { "", "Turn", "Tour", "Runde", "Turno", "Turno" };
+    return W[lang()];
+}
 
 /* keep_file = 1: the battle's lines collected here and written to battle_log.txt when it ends
  * (no file opened during a battle) */
@@ -125,13 +155,82 @@ static void file_flush(void) {
 }
 void battle_log_save(void) { file_flush(); }
 
-static void add(const char* s) {
-    if (g_n == N_KEEP) { memmove(g_keep[0], g_keep[1], sizeof g_keep[0] * (N_KEEP - 1)); g_n--; }
-    snprintf(g_keep[g_n++], sizeof g_keep[0], "%s", s);
+static char g_names[16][64]; static int g_nnames;              /* the monsters seen in this battle (a defeated one too) */
+static void clear_lines(void) {
+    for (int i = 0; i < g_n; i++) free(g_keep[i].s);
+    g_n = 0; g_scroll = g_unseen = 0; g_turn = 0; g_menu_seen = 0; g_kind = K_PARTY; g_nnames = 0;
+}
+
+/* Does s start with name (letters compared without case), perhaps after an article of one or two short words? */
+static int starts_with_name(const char* s, const char* name) {
+    size_t nl = strlen(name);
+    if (nl < 2) return 0;
+    for (size_t at = 0; s[at] && at <= 14; at++) {
+        if (at && s[at - 1] != ' ') continue;                   /* a word's start */
+        size_t i = 0;
+        while (i < nl && s[at + i] && (s[at + i] | 0x20) == (name[i] | 0x20)) i++;
+        if (i == nl) {
+            int words = 0; for (size_t k = 0; k < at; k++) if (s[k] == ' ') words++;
+            return words <= 2;
+        }
+    }
+    return 0;
+}
+static int kind_of(const char* s) {
+    char now[8][64]; int n = enemy_info_battle_names(now, 8);
+    for (int i = 0; i < n; i++) {
+        int seen = 0; for (int j = 0; j < g_nnames; j++) if (!strcmp(g_names[j], now[i])) { seen = 1; break; }
+        if (!seen && g_nnames < 16) snprintf(g_names[g_nnames++], 64, "%s", now[i]);
+    }
+    for (int i = 0; i < g_nnames; i++) if (starts_with_name(s, g_names[i])) return K_MONSTER;
+    if (!n && g_nnames) return K_PARTY;                         /* no monster left: the rewards are the party's */
+    for (uint32_t i = 0; i < 4; i++) {                          /* the party: [object + 0x150] + 0x3C, its name */
+        uint32_t o = r32(GAMESTATE + 8 + 4 * i), ch = valid(o) ? r32(o + 0x150) : 0;
+        if (!valid(ch)) continue;
+        char raw[32]; int k = 0;
+        for (; k < 31; k++) { uint8_t c = r8(ch + 0x3C + (uint32_t)k); if (!c) break; raw[k] = (char)c; }
+        raw[k] = 0;
+        char nm[64]; decode_name(raw, nm, sizeof nm);
+        if (nm[0] && starts_with_name(s, nm)) return K_PARTY;
+    }
+    return -1;                                                  /* neither: as the line before */
+}
+
+static void push(const char* s, int kind) {
+    if (g_n == g_cap_lines) {
+        if (g_cap_lines >= MAX_LINES) { free(g_keep[0].s); memmove(g_keep, g_keep + 1, sizeof *g_keep * (size_t)(g_n - 1)); g_n--; }
+        else {
+            int cap = g_cap_lines ? g_cap_lines * 2 : 128; if (cap > MAX_LINES) cap = MAX_LINES;
+            Line* p = realloc(g_keep, sizeof *p * (size_t)cap);
+            if (!p) return;
+            g_keep = p; g_cap_lines = cap;
+        }
+    }
+    g_keep[g_n].s = strdup(s); g_keep[g_n].kind = (uint8_t)kind;
+    if (!g_keep[g_n].s) return;
+    g_n++;
+    if (g_scroll) { g_scroll++; g_unseen++; }                   /* scrolled back: the view stays where it is */
     g_changed = 1;
+}
+
+static uint64_t g_add_frame;                                    /* when the last line came */
+static void add(const char* s) {
+    /* the same line again right after it (the game shows some messages twice in a row): once */
+    if (!g_menu_seen && g_n && g_keep[g_n - 1].kind != K_TURN && !strcmp(g_keep[g_n - 1].s, s) && g_frame - g_add_frame < 90) return;
+    g_add_frame = g_frame;
+    if (g_menu_seen) {                                          /* the first line after the top menu: a new turn */
+        g_menu_seen = 0; g_turn++;
+        char t[64]; snprintf(t, sizeof t, "%s %d", turn_word(), g_turn);
+        push(t, K_TURN);
+        if (getenv("DQIX_BATTLELOG")) fprintf(stderr, "battlelog f%llu ---- %s ----\n", (unsigned long long)g_frame, t);
+        char f[80]; snprintf(f, sizeof f, "--- %s ---", t); file_line(f, 0);
+    }
+    int k = kind_of(s);
+    if (k >= 0) g_kind = k;
+    push(s, g_kind);
     file_line(s, 0);
     static int log = -1; if (log < 0) log = getenv("DQIX_BATTLELOG") != NULL;   /* tests */
-    if (log) fprintf(stderr, "battlelog f%llu %s\n", (unsigned long long)g_frame, s);
+    if (log) fprintf(stderr, "battlelog f%llu [%s] %s\n", (unsigned long long)g_frame, g_kind == K_MONSTER ? "monster" : "party", s);
 }
 
 /* A message's lines: ended by 01 FF (any byte under 32 before an FF) or a line break, the game's letters made
@@ -167,19 +266,30 @@ void battle_log_frame(void) {
         return;
     }
     if (!g_battle) {                                            /* a battle starts */
-        g_battle = 1; g_n = 0; g_changed = 1;
+        g_battle = 1; clear_lines(); g_changed = 1;
         file_line(NULL, 1);
         snprintf(g_last, sizeof g_last, "%s", g_before);        /* what was shown before isn't this battle's */
     }
+    if (top_menu() && g_n) g_menu_seen = 1;                    /* (it shows for a moment before the battle's first lines too) */
     if (strcmp(m, g_last)) {
         snprintf(g_last, sizeof g_last, "%s", m);
         if (m[0]) add_message(m);
     }
 }
 
+/* Scrolling back: notches > 0 older lines, < 0 newer; 0: back to the newest (End). */
+void battle_log_scroll(int notches) {
+    int s = notches ? g_scroll + notches : 0;
+    if (s > g_n - 1) s = g_n - 1;
+    if (s < 0) s = 0;
+    if (s != g_scroll) { g_scroll = s; g_changed = 1; }
+    if (!g_scroll && g_unseen) { g_unseen = 0; g_changed = 1; }
+}
+
 /* ---------------------------------------------------------------- the panel */
 static uint32_t* g_rgb; static uint8_t* g_a; static uint8_t* g_out;
 static int g_cap, LW, LH, g_rect[4], g_shown, g_ww, g_wh;
+int battle_log_shown(int* rect) { if (rect) memcpy(rect, g_rect, sizeof g_rect); return g_shown; }
 
 static int grow(int w, int h) {
     if ((size_t)w * h > (size_t)g_cap) {
@@ -195,17 +305,45 @@ static void fill(int x, int y, int w, int h, uint32_t c, int a) {
         for (int i = x < 0 ? 0 : x; i < x + w && i < LW; i++) { g_rgb[j * LW + i] = c; g_a[j * LW + i] = (uint8_t)a; }
 }
 
-/* the panel's title in the game's language (1 English, 2 French, 3 German, 4 Italian, 5 Spanish) */
+/* the panel's title and "n new below" in the game's language */
 static const char* title(void) {
-    int l = g_fw_language;
-    if (g_rom_size >= 16 && g_rom[15] == 'E' && (l == 3 || l == 4)) l = 1;
-    switch (l) {
-    case 2: return "Journal de combat";
-    case 3: return "Kampfprotokoll";
-    case 4: return "Registro di battaglia";
-    case 5: return "Registro de combate";
-    default: return "Battle log";
+    static const char* const W[] = { "", "Battle log", "Journal de combat", "Kampfprotokoll", "Registro di battaglia", "Registro de combate" };
+    return W[lang()];
+}
+static const char* new_below(void) {
+    static const char* const W[] = { "", "%d new below (End)", "%d nouvelles en bas (Fin)", "%d neue unten (Ende)", "%d nuove sotto (Fine)", "%d nuevas abajo (Fin)" };
+    return W[lang()];
+}
+
+/* A line wrapped at max_w, its numbers (and a % or the like right after them) in the highlight colour.
+ * draw 0: only measured. Returns the y under it. */
+static int rich(int x, int y, int max_w, float px, uint32_t c, uint32_t hl, const char* s, int lh, int draw) {
+    int cx = 0;
+    const char* p = s;
+    while (*p) {
+        const char* w0 = p; while (*p == ' ') p++;
+        const char* w1 = p; while (*p && *p != ' ') p++;
+        char word[256]; size_t n = (size_t)(p - w0) < sizeof word - 1 ? (size_t)(p - w0) : sizeof word - 1;
+        memcpy(word, w0, n); word[n] = 0;
+        int ww = text_width(px, word);
+        if (cx && cx + ww > max_w) {                            /* on the next row, without its spaces */
+            y += lh; cx = 0;
+            n = (size_t)(p - w1) < sizeof word - 1 ? (size_t)(p - w1) : sizeof word - 1; memcpy(word, w1, n); word[n] = 0;
+            ww = text_width(px, word);
+        }
+        if (draw) {                                             /* runs of digits in the highlight colour */
+            const char* q = word; int dx = x + cx;
+            while (*q) {
+                int dig = *q >= '0' && *q <= '9';
+                const char* r = q; while (*r && ((*r >= '0' && *r <= '9') == dig || (dig && (*r == ',' || *r == '.') && r[1] >= '0' && r[1] <= '9'))) r++;
+                char run[256]; size_t rn = (size_t)(r - q); memcpy(run, q, rn); run[rn] = 0;
+                text_draw(g_rgb, LW, LH, dx, y, px, dig ? hl : c, run);
+                dx += text_width(px, run); q = r;
+            }
+        }
+        cx += ww;
     }
+    return y + lh;
 }
 
 const uint8_t* battle_log_draw(int ww, int wh, int* rect) {
@@ -217,30 +355,51 @@ const uint8_t* battle_log_draw(int ww, int wh, int* rect) {
     int m = (int)(px * 0.9f), pad = (int)(px * 0.55f);
     int pw = (int)(px * 24); if (pw > ww * 2 / 5) pw = ww * 2 / 5; if (pw < 240) pw = 240;
     int maxh = wh / 2; if (maxh < 120) maxh = 120;
-    const uint32_t BG = 0x0E1428, EDGE = 0x5A6CA8, GREY = 0x9AA3BE;
+    const uint32_t BG = 0x0E1428, EDGE = 0x5A6CA8, GREY = 0x9AA3BE, NUM = 0xFFE066;
+    const uint32_t COL[2] = { 0xB4D2FF, 0xFFB98A };             /* the party light blue, the monsters orange */
     int tw = pw - 2 * pad;
-    /* the last lines that fit (each wrapped), measured first, newest at the bottom */
-    int first = g_n - g_lines; if (first < 0) first = 0;
-    int lh = (int)(px * 1.25f), avail = maxh - 2 * pad - lh - pad / 2, used = 0;
-    for (int i = g_n - 1; i >= first; i--) {
-        int w = text_width(px, g_keep[i]), rows = w <= tw ? 1 : (w + tw - 1) / tw + 1;   /* (wrapping can take a row more) */
-        if (used + rows * lh > avail) { first = i + 1; break; }
-        used += rows * lh;
+    int lh = (int)(px * 1.25f), foot = g_scroll ? lh : 0;
+    /* the lines that fit (each wrapped), measured first: up to `lines` of them, the newest (or the one
+     * scrolled to) at the bottom */
+    int last = g_n - 1 - g_scroll, first = last - g_lines + 1; if (first < 0) first = 0;
+    int avail = maxh - 2 * pad - lh - pad / 2 - foot, used = 0;
+    for (int i = last; i >= first; i--) {
+        int h = g_keep[i].kind == K_TURN ? lh : rich(0, 0, tw, px, 0, 0, g_keep[i].s, lh, 0);
+        if (used + h > avail) { first = i + 1; break; }
+        used += h;
     }
     {   /* only as tall as that (the layer is cleared and sent to the GPU row by row) */
-        int h = 2 * pad + lh + pad / 2 + used + 2;
+        int h = 2 * pad + lh + pad / 2 + used + foot + 2;
         if (h < maxh) maxh = h;
     }
     if (!grow(pw, maxh)) return NULL;
     fill(0, 0, pw, maxh, BG, 190);
     int y = pad;
     text_draw(g_rgb, LW, LH, pad, y, px * 0.8f, GREY, title());
+    if (g_scroll) {                                             /* where in the battle: lines first-last of n */
+        char pos[48]; snprintf(pos, sizeof pos, "%d-%d / %d", first + 1, last + 1, g_n);
+        text_draw(g_rgb, LW, LH, pad + tw - text_width(px * 0.8f, pos), y, px * 0.8f, GREY, pos);
+    }
     y += lh;
     fill(pad, y, tw, 1, 0x34406A, 255); y += pad / 2;
-    for (int i = first; i < g_n && y < maxh - lh; i++) {
-        int age = g_n - 1 - i;                                  /* the newest white, the older ones fainter */
-        uint32_t c = age == 0 ? 0xFFFFFF : age < 3 ? 0xD8DCEA : 0xA9B0C8;
-        y = text_wrap(g_rgb, LW, LH, pad, y, tw, px, c, g_keep[i]);
+    for (int i = first; i <= last && y < maxh - lh; i++) {
+        if (g_keep[i].kind == K_TURN) {                         /* "Turn 2" between two thin lines */
+            int w = text_width(px * 0.8f, g_keep[i].s), cx = pad + (tw - w) / 2, my = y + lh / 2;
+            fill(pad, my, cx - pad - pad / 2, 1, 0x34406A, 255);
+            fill(cx + w + pad / 2, my, pad + tw - (cx + w + pad / 2), 1, 0x34406A, 255);
+            text_draw(g_rgb, LW, LH, cx, y + (int)(px * 0.1f), px * 0.8f, GREY, g_keep[i].s);
+            y += lh;
+            continue;
+        }
+        int age = last - i;                                     /* the newest brightest, the older ones a little fainter */
+        uint32_t c = COL[g_keep[i].kind == K_MONSTER];
+        if (age >= 3) c = ((c >> 2) & 0x3F3F3F) * 3 + ((0x8A90A8 >> 2) & 0x3F3F3F);   /* (a quarter towards grey: the colours stay) */
+        y = rich(pad, y, tw, px, c, NUM, g_keep[i].s, lh, 1);
+    }
+    if (g_scroll) {                                             /* scrolled back: how many are below */
+        char t[64]; snprintf(t, sizeof t, new_below(), g_scroll);
+        text_draw(g_rgb, LW, LH, pad, y, px * 0.8f, NUM, t);
+        y += lh;
     }
     int ph = y + pad; if (ph > maxh) ph = maxh;
     for (int i = 0; i < pw; i++) { g_rgb[i] = EDGE; g_a[i] = 230; g_rgb[(ph - 1) * LW + i] = EDGE; g_a[(ph - 1) * LW + i] = 230; }

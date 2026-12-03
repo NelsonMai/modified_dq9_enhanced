@@ -17,6 +17,7 @@ void enemy_info_left(int x);
 const uint8_t* enemy_info_draw(int ww, int wh, int* rect);
 void enemy_info_layer_size(int* w, int* h);
 void enemy_info_frame(void);              /* once a frame: notes the drops of a battle just won */
+int enemy_info_battle_names(char (*out)[64], int max);   /* the battle's kinds of monster, by name (the battle log's colours) */
 struct Cpu; void enemy_info_damage(const struct Cpu* c);   /* from cheats.c's wrap_damage: the damage code's arguments */
 void enemy_info_save(void);               /* writes enemy_info_learned.txt now if something changed */
 void enemy_info_log(void);                  /* tests: DQIX_ENEMYINFO=1 prints it once a second */
