@@ -17,6 +17,11 @@ void enemy_info_left(int x);
 const uint8_t* enemy_info_draw(int ww, int wh, int* rect);
 void enemy_info_layer_size(int* w, int* h);
 void enemy_info_frame(void);              /* once a frame: notes the drops of a battle just won */
+/* For cheat menus built into the game (such as DQIX Enhanced AR): show everything of every monster, as
+ * enemy_info.ini's reveal_all = 1. Once a frame: 1 while the cheat is on, 0 while it is off. A cheat menu
+ * can find this header with __has_include("enemy_info.h") and call it only then. */
+#define ENEMY_INFO_CHEAT_REVEAL 1
+void enemy_info_cheat_reveal(int on);
 struct Cpu; void enemy_info_damage(const struct Cpu* c);   /* from cheats.c's wrap_damage: the damage code's arguments */
 void enemy_info_save(void);               /* writes enemy_info_learned.txt now if something changed */
 void enemy_info_log(void);                  /* tests: DQIX_ENEMYINFO=1 prints it once a second */
