@@ -8,7 +8,7 @@
  * back, End (or scrolling down) follows the battle again. battle_log.ini sets
  * how many lines the panel shows, and keep_file = 1 also keeps the last 5
  * battles, each in a file named after the time it was saved
- * (battle_log_2026-12-03_13-34-22.txt, in the mods folder next to the game).
+ * (battle_log_2026-12-03_13-34-22.txt, in mods/battle_log/ next to the game).
  *
  * The lines are the game's own, read as it shows them (nothing about the game
  * is kept in this project): the text system's message object, the word at
@@ -43,7 +43,7 @@ uint64_t overlays_loaded_mask(void);          /* dispatch.c: bit n = overlay n i
 
 static int g_on = 1;
 static int g_lines = 10, g_file = 0;          /* battle_log.ini */
-static char g_dir[1024] = "";                 /* the ini's folder (mods/): the battles' files go there */
+static char g_dir[1024] = "";                 /* the ini's folder (mods/battle_log/): the battles' files go there */
 static char g_ini_path[1024] = "battle_log.ini";
 static char g_newest[1100];
 static void files_convert(void);
@@ -176,11 +176,11 @@ static int is_ours(const char* name) {                          /* battle_log_YY
     return 1;
 }
 static int by_name(const void* a, const void* b) { return strcmp((const char*)a, (const char*)b); }
-/* the battles' files in g_dir, oldest first (names only); how many */
-static int files_list(char (*out)[64], int max) {
+/* the battles' files in dir, oldest first (names only); how many */
+static int files_list_in(const char* dir, char (*out)[64], int max) {
     int n = 0;
 #ifdef _WIN32
-    char pat[1100]; snprintf(pat, sizeof pat, "%s" PREFIX "*.txt", g_dir);
+    char pat[1100]; snprintf(pat, sizeof pat, "%s" PREFIX "*.txt", dir);
     WIN32_FIND_DATAA fd; HANDLE h = FindFirstFileA(pat, &fd);
     if (h == INVALID_HANDLE_VALUE) return 0;
     do {
@@ -189,7 +189,7 @@ static int files_list(char (*out)[64], int max) {
     } while (FindNextFileA(h, &fd));
     FindClose(h);
 #else
-    DIR* d = opendir(g_dir[0] ? g_dir : ".");
+    DIR* d = opendir(dir[0] ? dir : ".");
     if (!d) return 0;
     struct dirent* e;
     while ((e = readdir(d)))
@@ -199,6 +199,7 @@ static int files_list(char (*out)[64], int max) {
     qsort(out, (size_t)n, sizeof out[0], by_name);
     return n;
 }
+static int files_list(char (*out)[64], int max) { return files_list_in(g_dir, out, max); }
 /* the oldest deleted until KEEP are left */
 static void files_prune(void) {
     static char names[256][64];
@@ -219,17 +220,41 @@ static void file_name(time_t t, char* out, size_t cap) {
         snprintf(out, cap, "%s" PREFIX "%s_%d.txt", g_dir, d, k);
     }
 }
-/* The earlier versions' files (battle_log.txt, then battle_log.1.txt .. .4.txt): given names of the new
- * kind, from when they were last written. */
+/* The earlier versions' files, in this folder or the one above it (mods/, before each mod had a folder
+ * of its own): battle_log.txt and battle_log.1.txt .. .4.txt given names of the new kind, from when they
+ * were last written; the dated ones moved here. */
 static void files_convert(void) {
     static const char* const OLD[] = { "battle_log.txt", "battle_log.1.txt", "battle_log.2.txt", "battle_log.3.txt", "battle_log.4.txt" };
+    char up[1024]; snprintf(up, sizeof up, "%s", g_dir);       /* the folder above: g_dir without its last part */
+    {
+        size_t l = strlen(up);
+        if (l && (up[l - 1] == '/' || up[l - 1] == '\\')) up[--l] = 0;
+        char* sl = strrchr(up, '/'); char* bs = strrchr(up, '\\'); if (bs > sl) sl = bs;
+        if (sl) sl[1] = 0; else up[0] = 0;
+        if (!l) up[0] = 0;
+    }
     int any = 0;
-    for (int i = 0; i < 5; i++) {
-        char from[1100], to[1100]; struct stat st;
-        snprintf(from, sizeof from, "%s%s", g_dir, OLD[i]);
-        if (stat(from, &st) != 0) continue;
-        file_name(st.st_mtime, to, sizeof to);
-        if (rename(from, to) == 0) any = 1;
+    for (int w = 0; w < 2; w++) {
+        const char* dir = w ? up : g_dir;
+        if (w && (!g_dir[0] || !strcmp(up, g_dir))) break;      /* (no folder above) */
+        for (int i = 0; i < 5; i++) {
+            char from[1100], to[1100]; struct stat st;
+            snprintf(from, sizeof from, "%s%s", dir, OLD[i]);
+            if (stat(from, &st) != 0) continue;
+            file_name(st.st_mtime, to, sizeof to);
+            if (rename(from, to) == 0) any = 1;
+        }
+        if (w) {
+            static char names[256][64];
+            int n = files_list_in(dir, names, 256);
+            for (int i = 0; i < n; i++) {
+                char from[1100], to[1100];
+                snprintf(from, sizeof from, "%s%s", dir, names[i]); snprintf(to, sizeof to, "%s%s", g_dir, names[i]);
+                FILE* f = fopen(to, "r");
+                if (f) { fclose(f); continue; }                 /* (already here) */
+                if (rename(from, to) == 0) any = 1;
+            }
+        }
     }
     if (any) files_prune();
 }

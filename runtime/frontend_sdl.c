@@ -83,30 +83,43 @@ static int g_discord = 1;                                         /* Modern > Sh
 static int g_tex_pack = 1, g_tex_up = 0, g_tex_dump = 0;           /* Mods (gl_render.c) */
 static int g_mus_pack = 1, g_mus_names = 0, g_mus_vol = 70;      /* Mods: music packs (music.c) */
 static int g_transmog = 1;                                        /* Mods: transmog (transmog.c, transmog.ini) */
-static int g_enemy_info = 1;                                      /* Mods: enemy info in battles (enemy_info.c, mods/enemy_info.ini) */
+static int g_enemy_info = 1;                                      /* Mods: enemy info in battles (enemy_info.c, mods/enemy_info/enemy_info.ini) */
 static int g_free_cam;                                            /* Presets: free camera (free_camera.c) */
 static int g_no_zoom;                                             /* Presets: the camera at its usual distance everywhere (free_camera.c) */
-static int g_battle_log = 0;                                      /* Mods: battle log (battle_log.c, mods/battle_log.ini) */
+static int g_battle_log = 0;                                      /* Mods: battle log (battle_log.c, mods/battle_log/battle_log.ini) */
 
-/* The mods' own files (enemy info, battle log) are in the mods folder next to the game: MODS_DIR "/name".
- * mods_folder() makes the folder and moves the files of earlier versions, next to the game, into it
- * (one that is already in the folder stays; the one next to the game is then left alone). */
+/* The mods' own files (enemy info, battle log) are in the mods folder next to the game, each mod in a
+ * folder of its own: mods/enemy_info/, mods/battle_log/. mods_folder() makes the folders and moves the
+ * files of earlier versions (next to the game, then in mods/ itself) into them (one that is already in
+ * its folder stays; the older one is then left alone). */
 #define MODS_DIR "mods"
-static void mods_folder(void) {
+#define EI_DIR MODS_DIR "/enemy_info"                              /* each mod in a folder of its own */
+#define BL_DIR MODS_DIR "/battle_log"
+static void make_dir(const char* d) {
 #ifdef _WIN32
-    _mkdir(MODS_DIR);
+    _mkdir(d);
 #else
-    mkdir(MODS_DIR, 0755);
+    mkdir(d, 0755);
 #endif
-    static const char* const FILES[] = { "enemy_info.ini", "enemy_info_learned.txt", "battle_log.ini", "battle_log.txt" };
-    for (size_t i = 0; i < sizeof FILES / sizeof FILES[0]; i++) {
-        char to[64]; snprintf(to, sizeof to, MODS_DIR "/%s", FILES[i]);
-        FILE* f = fopen(FILES[i], "r");
-        if (!f) continue;
-        fclose(f);
-        if ((f = fopen(to, "r"))) { fclose(f); continue; }
-        rename(FILES[i], to);
-    }
+}
+static void mods_folder(void) {
+    make_dir(MODS_DIR); make_dir(EI_DIR); make_dir(BL_DIR);
+    /* the earlier versions' files: next to the game (the first ones), then in mods/ itself */
+    static const struct { const char* name; const char* dir; } FILES[] = {
+        { "enemy_info.ini", EI_DIR }, { "enemy_info_learned.txt", EI_DIR }, { "battle_log.ini", BL_DIR },
+        { "battle_log.txt", BL_DIR },   /* (the battle log's older .1-.4 and dated files: battle_log.c moves them) */
+    };
+    for (size_t i = 0; i < sizeof FILES / sizeof FILES[0]; i++)
+        for (int where = 0; where < 2; where++) {
+            char from[96], to[96];
+            snprintf(from, sizeof from, "%s%s", where ? MODS_DIR "/" : "", FILES[i].name);
+            snprintf(to, sizeof to, "%s/%s", FILES[i].dir, FILES[i].name);
+            FILE* f = fopen(from, "r");
+            if (!f) continue;
+            fclose(f);
+            if ((f = fopen(to, "r"))) { fclose(f); continue; }  /* (already there: the newer one kept) */
+            rename(from, to);
+        }
 }
 static int g_hd_text = 0;                                            /* Enhanced: the game's letters redrawn at full resolution (text_hd.h) */
 static int g_res_auto = 0;                                        /* 3D resolution: as sharp as the screen shows it (else g_scale3d; a new install: 4x, v34.2) */
@@ -884,7 +897,7 @@ static void settings_save(void) {
     fprintf(f, "music_packs = %d\n", g_mus_pack);
     fprintf(f, "# Mods: transmog (characters look as if they wore the equipment chosen in transmog.ini): 0 or 1\n");
     fprintf(f, "transmog = %d\n", g_transmog);
-    fprintf(f, "# Mods: enemy info in battles (HP, weaknesses, resistances; more in mods/enemy_info.ini): 0 or 1\n");
+    fprintf(f, "# Mods: enemy info in battles (HP, weaknesses, resistances; more in mods/enemy_info/enemy_info.ini): 0 or 1\n");
     fprintf(f, "enemy_info = %d\n", g_enemy_info);
     fprintf(f, "# Presets: free camera (L/R turn the camera everywhere, all the way round; off while playing together): 0 or 1\n");
     fprintf(f, "free_camera = %d\n", g_free_cam);
@@ -892,7 +905,7 @@ static void settings_save(void) {
     fprintf(f, "free_camera_both_sides = %d\n", g_free_camera_both_sides);
     fprintf(f, "# Presets: the camera at its usual distance everywhere (no zoom-outs in special places; off while playing together): 0 or 1\n");
     fprintf(f, "camera_no_zoom = %d\n", g_no_zoom);
-    fprintf(f, "# Mods: battle log (the current battle's lines in a panel; more in mods/battle_log.ini): 0 or 1\n");
+    fprintf(f, "# Mods: battle log (the current battle's lines in a panel; more in mods/battle_log/battle_log.ini): 0 or 1\n");
     fprintf(f, "battle_log = %d\n", g_battle_log);
     fprintf(f, "# Mods: a notice with each song's name as it starts (to find which file replaces it): 0 or 1\n");
     fprintf(f, "music_song_names = %d\n", g_mus_names);
@@ -1204,9 +1217,9 @@ void frontend_init(int argc, char** argv) {
     wireless_apply(1);                                          /* read by firmware_init */
     if (!g_headless) { music_set_volume(g_mus_vol); music_enable(g_mus_pack); }   /* music packs (music.c; off in replays and sessions) */
     if (!g_headless) { transmog_load("transmog.ini"); transmog_enable(g_transmog); }   /* transmog (transmog.c; off in replays and sessions) */
-    mods_folder();                                              /* the mods' files: mods/ */
-    enemy_info_load(MODS_DIR "/enemy_info.ini"); enemy_info_set(g_enemy_info);   /* Mods: enemy info in battles */
-    battle_log_load(MODS_DIR "/battle_log.ini"); battle_log_set(g_battle_log);   /* Mods: battle log */
+    mods_folder();                                              /* the mods' files: mods/<mod>/ */
+    enemy_info_load(EI_DIR "/enemy_info.ini"); enemy_info_set(g_enemy_info);   /* Mods: enemy info in battles */
+    battle_log_load(BL_DIR "/battle_log.ini"); battle_log_set(g_battle_log);   /* Mods: battle log */
     cheats_load("cheats.ini"); cheats_block(g_headless);        /* the Cheats menu (cheats.c; off in replays and sessions) */
     if (g_opt.dlc) backup_unlock_dlc();                        /* before the game reads the save */
     if (getenv("DQIX_MODE")) g_classic = strcmp(getenv("DQIX_MODE"), "enhanced") != 0;   /* tests */
@@ -3892,13 +3905,13 @@ static void do_action(int id) {
         break;
     case MI_ENEMYINFO:
         g_enemy_info = !g_enemy_info;
-        mods_folder(); enemy_info_load(MODS_DIR "/enemy_info.ini"); enemy_info_set(g_enemy_info);
-        notice(g_enemy_info ? "Enemy info on: choose Examine in a battle (mods/enemy_info.ini: how it learns)" : "Enemy info off");
+        mods_folder(); enemy_info_load(EI_DIR "/enemy_info.ini"); enemy_info_set(g_enemy_info);
+        notice(g_enemy_info ? "Enemy info on: choose Examine in a battle (mods/enemy_info/enemy_info.ini: how it learns)" : "Enemy info off");
         break;
     case MI_BATTLELOG:
         g_battle_log = !g_battle_log;
-        mods_folder(); battle_log_load(MODS_DIR "/battle_log.ini"); battle_log_set(g_battle_log);
-        notice(g_battle_log ? "Battle log on: the current battle's lines in the top right corner (mods/battle_log.ini)" : "Battle log off");
+        mods_folder(); battle_log_load(BL_DIR "/battle_log.ini"); battle_log_set(g_battle_log);
+        notice(g_battle_log ? "Battle log on: the current battle's lines in the top right corner (mods/battle_log/battle_log.ini)" : "Battle log off");
         break;
     case MI_BLOGFILE: {
         const char* p = battle_log_file();                       /* the newest battle's file (none yet: battle_log.ini) */
@@ -3950,16 +3963,16 @@ static void do_action(int id) {
             "weaknesses and resistances to the elements (fire, ice, wind, blast, earth, dark, light) and to status effects. You learn "
             "each one by trying it on that monster (an attack, spell or skill of that element or effect, hit or resisted; an attack "
             "under an Armamentalist's Fource counts for its element, a weapon's own extra effects count too; Eye for Trouble teaches more), for all "
-            "your save files (mods/enemy_info_learned.txt); the HP, MP, EXP and gold after 3 defeats; each of its two "
+            "your save files (mods/enemy_info/enemy_info_learned.txt); the HP, MP, EXP and gold after 3 defeats; each of its two "
             "drops once you got it (dropped or stolen) or used Eye for Trouble on it, with its chance (as your ROM has it). "
-            "mods/enemy_info.ini (in the mods folder next to the game) sets how "
+            "mods/enemy_info/enemy_info.ini (in the mods folder next to the game) sets how "
             "many defeats it takes and how many unknown weaknesses Eye for Trouble reveals, and show = always keeps the "
             "panel up for the whole battle. \xc3\x97" "1 is as usual: \xc3\x97" "1.5 means it takes half as much again, \xc3\x97" "0.5 half, \xc3\x97" "0 nothing.\n\n"
             "Battle log: the lines the game shows in the current battle, in order, the last ones in a panel in the top right corner "
             "(the enemy info takes its place while Examine is open): the party's lines light blue, the monsters' orange, numbers "
             "yellow, a line between the turns. The whole battle is kept: the mouse wheel over the panel or Page Up / Page Down "
-            "scroll back, End follows the battle again. mods/battle_log.ini sets how many lines the panel shows, and "
-            "keep_file = 1 also keeps the last 5 battles in the mods folder, each in a file named after the time it was saved "
+            "scroll back, End follows the battle again. mods/battle_log/battle_log.ini sets how many lines the panel shows, and "
+            "keep_file = 1 also keeps the last 5 battles in mods/battle_log, each in a file named after the time it was saved "
             "(battle_log_2026-12-03_13-34-22.txt).\n\n"
             "Transmog: a character looks as if they wore other equipment, while what they really wear (and every number) stays the same. "
             "Choose the looks opens transmog.ini with each character you have met, a line per slot and what is worn there; "

@@ -9,11 +9,11 @@
 >   that monster once (hit or resisted; also a weapon's own element, an Armamentalist's Fource and the extra effects of
 >   attacks like Toxic Dagger and of weapons, like a knife's paralysis; Eye for Trouble teaches more), for all save files; HP, MP, EXP and gold after 3
 >   defeats; each drop once you got it (dropped or stolen) or used Eye for Trouble. What isn't learned yet shows
->   as ?. `mods/enemy_info.ini` sets the defeats and how many unknowns Eye for Trouble reveals, and `reveal_all = 1` (a cheat, off by default) shows everything at
->   once; what was learned is in `mods/enemy_info_learned.txt` (branch `enemy_info`).
+>   as ?. `mods/enemy_info/enemy_info.ini` sets the defeats and how many unknowns Eye for Trouble reveals, and `reveal_all = 1` (a cheat, off by default) shows everything at
+>   once; what was learned is in `mods/enemy_info/enemy_info_learned.txt` (branch `enemy_info`).
 > - **Mods > Battle log** (off by default): the current battle's lines, in order, in a panel in the top right corner;
->   `mods/battle_log.ini` sets how many, and `keep_file = 1` also keeps the last 5 battles in `mods`, each named after the time it was saved (`battle_log_2026-12-03_13-34-22.txt`)
->   (branch `enemy_info`). The mods' files of earlier versions, next to the game, are moved into `mods/` by themselves.
+>   `mods/battle_log/battle_log.ini` sets how many, and `keep_file = 1` also keeps the last 5 battles in `mods/battle_log`, each named after the time it was saved (`battle_log_2026-12-03_13-34-22.txt`)
+>   (branch `enemy_info`). The mods' files of earlier versions, next to the game, or in `mods/` itself, are moved into each mod's folder by themselves.
 > - **Modified ROMs (ROM hacks)**: the changes of [sackchief/dqix-enhanced#55](https://github.com/sackchief/dqix-enhanced/pull/55):
 >   hacks that add code blocks of their own, European hacks, up to 0.5% of changed calls allowed (listed in
 >   `build/region/mismatches.txt`), calls into a hack's code compiled (branch `modified-roms`).

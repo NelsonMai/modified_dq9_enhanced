@@ -5,7 +5,7 @@
 #include <stdint.h>
 
 void enemy_info_set(int on);                /* shown at all (Mods > Enemy info in battles) */
-/* enemy_info.ini (mods/ next to the game): the defeats before HP and MP show, whether it shows
+/* enemy_info.ini (mods/enemy_info/ next to the game): the defeats before HP and MP show, whether it shows
  * only while Examine is open, the reveal_all cheat; written with the defaults if missing. Also
  * reads enemy_info_learned.txt (what is known of each monster) from the same folder. */
 void enemy_info_load(const char* path);
