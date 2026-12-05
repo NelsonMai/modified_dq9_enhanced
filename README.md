@@ -184,7 +184,7 @@ together; every part can still be changed on its own)
   makes it never count the hero as inside one.)
 - **Single screen**: one screen as big as it gets, switched with a trigger.
 - **Transmog** (Mods menu): a character looks as if they wore other
-  equipment, chosen in `transmog.ini`, while what they really wear and every
+  equipment, chosen in `mods/transmog/transmog.ini`, while what they really wear and every
   number stay the same (see [docs/MODS.md](docs/MODS.md)).
 - **Cheats** (Cheats menu, the USA version): infinite HP and MP in battles,
   every stat at 999, first strikes, critical hits, full combos, tension,

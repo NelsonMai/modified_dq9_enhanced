@@ -82,7 +82,7 @@ static int g_smooth = 0;                                          /* Enhanced: s
 static int g_discord = 1;                                         /* Modern > Show on Discord what I'm playing (discord.c) */
 static int g_tex_pack = 1, g_tex_up = 0, g_tex_dump = 0;           /* Mods (gl_render.c) */
 static int g_mus_pack = 1, g_mus_names = 0, g_mus_vol = 70;      /* Mods: music packs (music.c) */
-static int g_transmog = 1;                                        /* Mods: transmog (transmog.c, transmog.ini) */
+static int g_transmog = 1;                                        /* Mods: transmog (transmog.c, mods/transmog/transmog.ini) */
 static int g_enemy_info = 1;                                      /* Mods: enemy info in battles (enemy_info.c, mods/enemy_info/enemy_info.ini) */
 static int g_free_cam;                                            /* Presets: free camera (free_camera.c) */
 static int g_no_zoom;                                             /* Presets: the camera at its usual distance everywhere (free_camera.c) */
@@ -120,6 +120,26 @@ static void mods_folder(void) {
             if ((f = fopen(to, "r"))) { fclose(f); continue; }  /* (already there: the newer one kept) */
             rename(from, to);
         }
+}
+/* Transmog's files are in a folder of their own, mods/transmog/ next to the game. transmog_folder()
+ * makes it and moves the files of earlier versions, next to the game, into it (one that is already
+ * there stays; the one next to the game is then left alone). */
+#define TM_DIR "mods/transmog"
+static void transmog_folder(void) {
+#ifdef _WIN32
+    _mkdir("mods"); _mkdir(TM_DIR);
+#else
+    mkdir("mods", 0755); mkdir(TM_DIR, 0755);
+#endif
+    static const char* const FILES[] = { "transmog.ini", "transmog_items.txt" };
+    for (size_t i = 0; i < sizeof FILES / sizeof FILES[0]; i++) {
+        char to[64]; snprintf(to, sizeof to, TM_DIR "/%s", FILES[i]);
+        FILE* f = fopen(FILES[i], "r");
+        if (!f) continue;
+        fclose(f);
+        if ((f = fopen(to, "r"))) { fclose(f); continue; }
+        rename(FILES[i], to);
+    }
 }
 static int g_hd_text = 0;                                            /* Enhanced: the game's letters redrawn at full resolution (text_hd.h) */
 static int g_res_auto = 0;                                        /* 3D resolution: as sharp as the screen shows it (else g_scale3d; a new install: 4x, v34.2) */
@@ -895,7 +915,7 @@ static void settings_save(void) {
     fprintf(f, "texture_packs = %d\n", g_tex_pack);
     fprintf(f, "# Mods: music packs (OGG / FLAC recordings in the music folder played instead of the game's songs): 0 or 1\n");
     fprintf(f, "music_packs = %d\n", g_mus_pack);
-    fprintf(f, "# Mods: transmog (characters look as if they wore the equipment chosen in transmog.ini): 0 or 1\n");
+    fprintf(f, "# Mods: transmog (characters look as if they wore the equipment chosen in mods/transmog/transmog.ini): 0 or 1\n");
     fprintf(f, "transmog = %d\n", g_transmog);
     fprintf(f, "# Mods: enemy info in battles (HP, weaknesses, resistances; more in mods/enemy_info/enemy_info.ini): 0 or 1\n");
     fprintf(f, "enemy_info = %d\n", g_enemy_info);
@@ -1216,7 +1236,7 @@ void frontend_init(int argc, char** argv) {
     }
     wireless_apply(1);                                          /* read by firmware_init */
     if (!g_headless) { music_set_volume(g_mus_vol); music_enable(g_mus_pack); }   /* music packs (music.c; off in replays and sessions) */
-    if (!g_headless) { transmog_load("transmog.ini"); transmog_enable(g_transmog); }   /* transmog (transmog.c; off in replays and sessions) */
+    if (!g_headless) { transmog_folder(); transmog_load(TM_DIR "/transmog.ini"); transmog_enable(g_transmog); }   /* transmog (transmog.c; off in replays and sessions) */
     mods_folder();                                              /* the mods' files: mods/<mod>/ */
     enemy_info_load(EI_DIR "/enemy_info.ini"); enemy_info_set(g_enemy_info);   /* Mods: enemy info in battles */
     battle_log_load(BL_DIR "/battle_log.ini"); battle_log_set(g_battle_log);   /* Mods: battle log */
@@ -3925,13 +3945,13 @@ static void do_action(int id) {
     case MI_TMEDIT:                                              /* adds the party's names and what they wear, then opens it */
         transmog_load(NULL);                                     /* what is in the file first: edits not reloaded yet stay */
         transmog_save();
-        open_folder("transmog.ini");
+        open_folder(TM_DIR "/transmog.ini");
         notice("transmog.ini: replace \"worn\" with an item number, save, then Mods > Reload transmog.ini");
         break;
     case MI_TMITEMS: {                                           /* every piece of equipment's number, from the ROM, in the game's language */
-        int n = transmog_write_items("transmog_items.txt", g_fw_language);
+        int n = transmog_write_items(TM_DIR "/transmog_items.txt", g_fw_language);
         if (n < 0) { notice("Couldn't write transmog_items.txt (the item names weren't found in the ROM)"); break; }
-        open_folder("transmog_items.txt");
+        open_folder(TM_DIR "/transmog_items.txt");
         notice("transmog_items.txt: %d items, by slot", n);
         break;
     }
@@ -3975,7 +3995,7 @@ static void do_action(int id) {
             "keep_file = 1 also keeps the last 5 battles in mods/battle_log, each in a file named after the time it was saved "
             "(battle_log_2026-12-03_13-34-22.txt).\n\n"
             "Transmog: a character looks as if they wore other equipment, while what they really wear (and every number) stays the same. "
-            "Choose the looks opens transmog.ini with each character you have met, a line per slot and what is worn there; "
+            "Choose the looks opens transmog.ini (in mods/transmog next to the game) with each character you have met, a line per slot and what is worn there; "
             "replace \"worn\" with an item's number (Item numbers for transmog lists them all, from your game), "
             "then Reload transmog.ini: the party is dressed again at once. "
             "Your save isn't changed. While playing together (Wireless) everyone looks as they are.", g_win);
