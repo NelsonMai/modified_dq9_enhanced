@@ -22,7 +22,6 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
-#include <sys/stat.h>
 #include "battle_log.h"
 #include "enemy_info.h"
 #include "nds.h"
@@ -46,7 +45,6 @@ static int g_lines = 10, g_file = 0;          /* battle_log.ini */
 static char g_dir[1024] = "mods/battle_log/"; /* the ini's folder: the battles' files go there (battle_log_load sets it) */
 static char g_ini_path[1024] = "mods/battle_log/battle_log.ini";
 static char g_newest[1100];
-static void files_convert(void);
 
 void battle_log_set(int on) { g_on = on; }
 
@@ -66,7 +64,6 @@ void battle_log_load(const char* path) {
         snprintf(g_dir, sizeof g_dir, "%.*s", n, path);
         snprintf(g_ini_path, sizeof g_ini_path, "%s", path);
     }
-    files_convert();
     FILE* f = fopen(path, "r");
     if (!f) {                                                   /* not there yet: write it with the defaults */
         f = fopen(path, "w");
@@ -74,20 +71,14 @@ void battle_log_load(const char* path) {
         return;
     }
     char line[256];
-    int has_keep = 0, version = 0;
     while (fgets(line, sizeof line, f)) {
         char key[64], val[64];
         if (line[0] == '#' || sscanf(line, " %63[a-z_] = %63s", key, val) != 2) continue;
         int v = atoi(val); if (v < 0) v = 0;
         if (!strcmp(key, "lines")) g_lines = v > 40 ? 40 : v;
-        else if (!strcmp(key, "keep_file")) { g_file = v != 0; has_keep = 1; }   /* (not "file": the first version wrote file = 1) */
-        else if (!strcmp(key, "version")) version = v;
+        else if (!strcmp(key, "keep_file")) g_file = v != 0;
     }
     fclose(f);
-    if (!has_keep || version < 3) {                             /* an earlier version's file: written again, its values kept */
-        f = fopen(path, "w");
-        if (f) { fprintf(f, INI_TEXT, g_lines, g_file); fclose(f); }
-    }
 }
 
 /* ---------------------------------------------------------------- the game's memory */
@@ -219,44 +210,6 @@ static void file_name(time_t t, char* out, size_t cap) {
         fclose(f);
         snprintf(out, cap, "%s" PREFIX "%s_%d.txt", g_dir, d, k);
     }
-}
-/* The earlier versions' files, in this folder or the one above it (mods/, before each mod had a folder
- * of its own): battle_log.txt and battle_log.1.txt .. .4.txt given names of the new kind, from when they
- * were last written; the dated ones moved here. */
-static void files_convert(void) {
-    static const char* const OLD[] = { "battle_log.txt", "battle_log.1.txt", "battle_log.2.txt", "battle_log.3.txt", "battle_log.4.txt" };
-    char up[1024]; snprintf(up, sizeof up, "%s", g_dir);       /* the folder above: g_dir without its last part */
-    {
-        size_t l = strlen(up);
-        if (l && (up[l - 1] == '/' || up[l - 1] == '\\')) up[--l] = 0;
-        char* sl = strrchr(up, '/'); char* bs = strrchr(up, '\\'); if (bs > sl) sl = bs;
-        if (sl) sl[1] = 0; else up[0] = 0;
-        if (!l) up[0] = 0;
-    }
-    int any = 0;
-    for (int w = 0; w < 2; w++) {
-        const char* dir = w ? up : g_dir;
-        if (w && (!g_dir[0] || !strcmp(up, g_dir))) break;      /* (no folder above) */
-        for (int i = 0; i < 5; i++) {
-            char from[1100], to[1100]; struct stat st;
-            snprintf(from, sizeof from, "%s%s", dir, OLD[i]);
-            if (stat(from, &st) != 0) continue;
-            file_name(st.st_mtime, to, sizeof to);
-            if (rename(from, to) == 0) any = 1;
-        }
-        if (w) {
-            static char names[256][64];
-            int n = files_list_in(dir, names, 256);
-            for (int i = 0; i < n; i++) {
-                char from[1100], to[1100];
-                snprintf(from, sizeof from, "%s%s", dir, names[i]); snprintf(to, sizeof to, "%s%s", g_dir, names[i]);
-                FILE* f = fopen(to, "r");
-                if (f) { fclose(f); continue; }                 /* (already here) */
-                if (rename(from, to) == 0) any = 1;
-            }
-        }
-    }
-    if (any) files_prune();
 }
 static void file_flush(void) {
     if (!g_pend_n) return;

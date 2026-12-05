@@ -96,26 +96,18 @@ void enemy_info_load(const char* path) {
         return;
     }
     char line[256];
-    int has_unlock = 0, hp = g_need_hp, version = 1;
+    int hp = g_need_hp;
     while (fgets(line, sizeof line, f)) {
         char key[64], val[64];
         if (line[0] == '#' || sscanf(line, " %63[a-z_] = %63s", key, val) != 2) continue;
         int v = atoi(val); if (v < 0) v = 0;
         if (!strcmp(key, "defeats_hp_mp")) hp = v;
         else if (!strcmp(key, "show")) g_always = !strcmp(val, "always");
-        else if (!strcmp(key, "unlock")) has_unlock = 1;        /* (versions 1-2: use or defeats; only use is left) */
-        /* (uses_elements, uses_status: versions 2-4, how many tries; one is enough now) */
-        else if (!strcmp(key, "version")) version = v;
         else if (!strcmp(key, "reveal_all")) g_reveal_all = v != 0;
         else if (!strcmp(key, "eye_for_trouble")) g_eye = v;
     }
     fclose(f);
     g_need_hp = hp;
-    if (version < 6) {                         /* an older file: written again in this version's form */
-        if (version < 3 && (!has_unlock || (version < 2 && hp == 10))) g_need_hp = 3;   /* (the defeat version's 1, the old default 10: now 3) */
-        f = fopen(path, "w");
-        if (f) { fprintf(f, INI_TEXT, g_need_hp, g_eye, g_always ? "always" : "examine", g_reveal_all); fclose(f); }
-    }
     learned_load();
 }
 
@@ -459,8 +451,7 @@ static uint8_t (*g_tried)[N_SLOT];                /* 1: known (tried once, or dr
 /* enemy_info_learned.txt: a line a monster, "<monster ID>: <what is known>", e.g. "52: 4 8 16 24   # sluggernaut"
  * (the name after # only for reading; it is ignored). The numbers: 1-7 the elements (fire, ice, wind, blast,
  * earth, dark, light), 8 non-elemental (never shown), 9-22 the status effects (the resistance byte + 1),
- * 23 / 24 the monster's first / second drop. Lines of the earlier form "<monster ID> <type> <count>" are read
- * too (a count of 1 or more: known) and written in the new form next time. */
+ * 23 / 24 the monster's first / second drop. */
 static void learned_load(void) {
     if (!g_tried) g_tried = calloc(MAX_ID, sizeof *g_tried);
     if (!g_tried) return;
@@ -470,20 +461,14 @@ static void learned_load(void) {
     while (fgets(line, sizeof line, f)) {
         char* h = strchr(line, '#'); if (h) *h = 0;              /* (a comment: the monster's name) */
         char* colon = strchr(line, ':');
-        if (colon) {
-            int id = atoi(line);
-            if (id <= 0 || id >= MAX_ID) continue;
-            for (char* p = colon + 1; *p; ) {
-                char* e; long t = strtol(p, &e, 10);
-                if (e == p) { p++; continue; }
-                if (t > 0 && t < N_SLOT) g_tried[id][t] = 1;
-                p = e;
-            }
-        } else {                                                /* the earlier form: <id> <type> <count> */
-            int id, type, n;
-            if (sscanf(line, "%d %d %d", &id, &type, &n) == 3 && id > 0 && id < MAX_ID && type > 0 && type < N_SLOT && n > 0) {
-                g_tried[id][type] = 1; g_tried_dirty = 1;       /* (written again in the new form) */
-            }
+        if (!colon) continue;
+        int id = atoi(line);
+        if (id <= 0 || id >= MAX_ID) continue;
+        for (char* p = colon + 1; *p; ) {
+            char* e; long t = strtol(p, &e, 10);
+            if (e == p) { p++; continue; }
+            if (t > 0 && t < N_SLOT) g_tried[id][t] = 1;
+            p = e;
         }
     }
     fclose(f);

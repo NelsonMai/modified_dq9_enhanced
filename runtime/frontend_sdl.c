@@ -84,9 +84,7 @@ static int g_enemy_info = 1;                                      /* Mods: enemy
 static int g_battle_log = 0;                                      /* Mods: battle log (battle_log.c, mods/battle_log/battle_log.ini) */
 
 /* The mods' own files (enemy info, battle log) are in the mods folder next to the game, each mod in a
- * folder of its own: mods/enemy_info/, mods/battle_log/. mods_folder() makes the folders and moves the
- * files of earlier versions (next to the game, then in mods/ itself) into them (one that is already in
- * its folder stays; the older one is then left alone). */
+ * folder of its own: mods/enemy_info/, mods/battle_log/ (mods_folder() makes them). */
 #define MODS_DIR "mods"
 #define EI_DIR MODS_DIR "/enemy_info"                              /* each mod in a folder of its own */
 #define BL_DIR MODS_DIR "/battle_log"
@@ -97,25 +95,7 @@ static void make_dir(const char* d) {
     mkdir(d, 0755);
 #endif
 }
-static void mods_folder(void) {
-    make_dir(MODS_DIR); make_dir(EI_DIR); make_dir(BL_DIR);
-    /* the earlier versions' files: next to the game (the first ones), then in mods/ itself */
-    static const struct { const char* name; const char* dir; } FILES[] = {
-        { "enemy_info.ini", EI_DIR }, { "enemy_info_learned.txt", EI_DIR }, { "battle_log.ini", BL_DIR },
-        { "battle_log.txt", BL_DIR },   /* (the battle log's older .1-.4 and dated files: battle_log.c moves them) */
-    };
-    for (size_t i = 0; i < sizeof FILES / sizeof FILES[0]; i++)
-        for (int where = 0; where < 2; where++) {
-            char from[96], to[96];
-            snprintf(from, sizeof from, "%s%s", where ? MODS_DIR "/" : "", FILES[i].name);
-            snprintf(to, sizeof to, "%s/%s", FILES[i].dir, FILES[i].name);
-            FILE* f = fopen(from, "r");
-            if (!f) continue;
-            fclose(f);
-            if ((f = fopen(to, "r"))) { fclose(f); continue; }  /* (already there: the newer one kept) */
-            rename(from, to);
-        }
-}
+static void mods_folder(void) { make_dir(MODS_DIR); make_dir(EI_DIR); make_dir(BL_DIR); }
 static int g_hd_text = 0;                                            /* Enhanced: the game's letters redrawn at full resolution (text_hd.h) */
 static int g_res_auto = 0;                                        /* 3D resolution: as sharp as the screen shows it (else g_scale3d; a new install: 4x, v34.2) */
 static int g_small_opacity = 50;                                  /* widescreen: how solid the small screen over the field is (O), % */
@@ -1203,7 +1183,7 @@ void frontend_init(int argc, char** argv) {
     wireless_apply(1);                                          /* read by firmware_init */
     if (!g_headless) { music_set_volume(g_mus_vol); music_enable(g_mus_pack); }   /* music packs (music.c; off in replays and sessions) */
     if (!g_headless) { transmog_load("transmog.ini"); transmog_enable(g_transmog); }   /* transmog (transmog.c; off in replays and sessions) */
-    mods_folder();                                              /* the mods' files: mods/<mod>/ */
+    mods_folder();                                              /* the mods' folders: mods/<mod>/ */
     enemy_info_load(EI_DIR "/enemy_info.ini"); enemy_info_set(g_enemy_info);   /* Mods: enemy info in battles */
     battle_log_load(BL_DIR "/battle_log.ini"); battle_log_set(g_battle_log);   /* Mods: battle log */
     cheats_load("cheats.ini"); cheats_block(g_headless);        /* the Cheats menu (cheats.c; off in replays and sessions) */
