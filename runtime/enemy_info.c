@@ -57,7 +57,7 @@ static int g_on = 1;
 static int g_need_hp = 3, g_always;                                  /* enemy_info.ini: defeats for HP, MP, EXP and gold */
 static int g_eye = 5;                                                /* enemy_info.ini: what Eye for Trouble teaches */
 static int g_reveal_all;                                             /* the cheat: everything shown at once */
-static char g_learned_path[1024] = "enemy_info_learned.txt";
+static char g_learned_path[1024] = "mods/enemy_info/enemy_info_learned.txt";   /* (enemy_info_load sets it from the ini's folder) */
 
 void enemy_info_set(int on) { g_on = on; }
 
