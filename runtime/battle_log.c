@@ -42,7 +42,7 @@ uint64_t overlays_loaded_mask(void);          /* dispatch.c: bit n = overlay n i
 #define MSG_MAX 600
 
 static int g_on = 1;
-static int g_lines = 10, g_file = 0;          /* battle_log.ini */
+static int g_lines = 10, g_file = 1;          /* battle_log.ini (keep_file: files only while the battle log is on) */
 static char g_dir[1024] = "mods/battle_log/"; /* the ini's folder: the battles' files go there (battle_log_load sets it) */
 static char g_ini_path[1024] = "mods/battle_log/battle_log.ini";
 static char g_newest[1100];
