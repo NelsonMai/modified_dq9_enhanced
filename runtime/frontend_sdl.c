@@ -2414,6 +2414,7 @@ static void present_gl(void) {
             }
             enemy_info_left(left);
         }
+        enemy_info_opacity((float)g_small_opacity / 100.0f);      /* (its background, if enemy_info.ini says so) */
         int r[4]; const uint8_t* e = enemy_info_draw(w, h, r);
         if (e) { int lw, lh; enemy_info_layer_size(&lw, &lh); gl_set_info(e, lw, lh); }
         for (int i = 0; i < 4; i++) v.info[i] = (float)r[i];
