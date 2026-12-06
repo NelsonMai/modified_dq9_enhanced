@@ -56,10 +56,13 @@ uint64_t overlays_loaded_mask(void);          /* dispatch.c: bit n = overlay n i
 static int g_on = 1;
 static int g_need_hp = 3, g_always;                                  /* enemy_info.ini: defeats for HP, MP, EXP and gold */
 static int g_eye = 5;                                                /* enemy_info.ini: what Eye for Trouble teaches */
+static int g_follow = 1;                                             /* enemy_info.ini: the background as see-through as the small screen */
+static float g_opacity = 1.0f;                                       /* ...that (widescreen's small screen, O), 0.1-1 */
 static int g_reveal_all;                                             /* the cheat: everything shown at once */
 static char g_learned_path[1024] = "mods/enemy_info/enemy_info_learned.txt";   /* (enemy_info_load sets it from the ini's folder) */
 
 void enemy_info_set(int on) { g_on = on; }
+void enemy_info_opacity(float a) { g_opacity = a < 0.1f ? 0.1f : a > 1 ? 1 : a; }
 
 static const char* const INI_TEXT =
     "# DQIX enemy info (Mods > Enemy info in battles): the panel with the enemies' HP, weaknesses and resistances.\n"
@@ -72,11 +75,14 @@ static const char* const INI_TEXT =
     "eye_for_trouble = %d\n"
     "# When it shows: examine (while the battle's Examine message is open) or always (the whole battle)\n"
     "show = %s\n"
+    "# The panel's background as see-through as widescreen's small screen (O, or small_screen_opacity in\n"
+    "# settings.ini: 100, 75, 50 or 25%%; the text stays as it is): 1 or 0 (0: always the same)\n"
+    "follow_small_screen_opacity = %d\n"
     "# Cheat: show everything of every monster at once, without trying or defeats: 1 or 0\n"
     "# (what was learned stays; set it back to 0 and the panel shows only that again)\n"
     "reveal_all = %d\n"
     "# (this file's version, for updates of the defaults)\n"
-    "version = 6\n";
+    "version = 7\n";
 
 static void learned_load(void);
 static void learned_save(void);
@@ -91,7 +97,7 @@ void enemy_info_load(const char* path) {
     FILE* f = fopen(path, "r");
     if (!f) {                                                   /* not there yet: write it with the defaults */
         f = fopen(path, "w");
-        if (f) { fprintf(f, INI_TEXT, g_need_hp, g_eye, g_always ? "always" : "examine", g_reveal_all); fclose(f); }
+        if (f) { fprintf(f, INI_TEXT, g_need_hp, g_eye, g_always ? "always" : "examine", g_follow, g_reveal_all); fclose(f); }
         learned_load();
         return;
     }
@@ -105,6 +111,7 @@ void enemy_info_load(const char* path) {
         else if (!strcmp(key, "show")) g_always = !strcmp(val, "always");
         else if (!strcmp(key, "reveal_all")) g_reveal_all = v != 0;
         else if (!strcmp(key, "eye_for_trouble")) g_eye = v;
+        else if (!strcmp(key, "follow_small_screen_opacity")) g_follow = v != 0;
     }
     fclose(f);
     g_need_hp = hp;
@@ -321,7 +328,8 @@ static void load(int language) {
 typedef struct {
     const char* cell[7];                        /* the elements (short): plain words, the game has no names for them */
     const char* plain[4];                       /* Stun, Poison, Paralysis, Charm: plain words (no spell of their own) */
-    const char *legend, *immune, *imm, *none;
+    const char *dmg_head, *st_head;             /* in each card: above the elements (x damage), above the status effects (x chance) */
+    const char *immune, *imm, *none;
     const char* count;                          /* the defeats, in each monster's top right corner */
     const char *untried, *hp_need;              /* the status effects not tried yet; HP, MP, EXP and gold still to learn (after them) */
     const char* unknown_family;                 /* the family the game calls ??? (every boss) */
@@ -330,7 +338,9 @@ typedef struct {
 static const Words W_EN = {
     { "Fire", "Ice", "Wind", "Blast", "Earth", "Dark", "Light" },
     { "Stun", "Poison", "Paralysis", "Charm" },
-    "\xc3\x97 what it takes: \xc3\x97" "1 as usual, \xc3\x97" "0.5 half, \xc3\x97" "2 double, \xc3\x97" "0 immune", "immune", "imm.",
+    "Element damage: \xc3\x97" "1 as usual, \xc3\x97" "0.5 half, \xc3\x97" "2 double, \xc3\x97" "0 none",
+    "Status effects: \xc3\x97 the spell's or skill's own chance (\xc3\x97" "0 immune)",
+    "immune", "imm.",
     "Status effects: no resistance",
     "defeated %d",
     "Not tried yet: %s", "(defeated %d of %d times)",
@@ -340,7 +350,9 @@ static const Words W_EN = {
 static const Words W_DE = {
     { "Feuer", "Eis", "Wind", "Explos.", "Erde", "Dunkel", "Licht" },
     { "Bet\xc3\xa4ubung", "Gift", "L\xc3\xa4hmung", "Charme" },
-    "\xc3\x97 was es abbekommt: \xc3\x97" "1 normal, \xc3\x97" "0.5 halb, \xc3\x97" "2 doppelt, \xc3\x97" "0 immun", "immun", "imm.",
+    "Elementschaden: \xc3\x97" "1 normal, \xc3\x97" "0.5 halb, \xc3\x97" "2 doppelt, \xc3\x97" "0 keiner",
+    "Statuseffekte: \xc3\x97 die Chance des Zaubers/der F\xc3\xa4higkeit (\xc3\x97" "0 immun)",
+    "immun", "imm.",
     "Statuseffekte: kein Widerstand",
     "%d\xc3\x97 besiegt",
     "Noch nicht ausprobiert: %s", "(%d von %d Mal besiegt)",
@@ -350,7 +362,9 @@ static const Words W_DE = {
 static const Words W_FR = {
     { "Feu", "Glace", "Vent", "Explos.", "Terre", "T\xc3\xa9n\xc3\xa8" "b.", "Lumi\xc3\xa8re" },
     { "\xc3\x89tourdissement", "Poison", "Paralysie", "Charme" },
-    "\xc3\x97 ce qu'il subit : \xc3\x97" "1 normal, \xc3\x97" "0.5 moiti\xc3\xa9, \xc3\x97" "2 double, \xc3\x97" "0 immunis\xc3\xa9", "immunis\xc3\xa9", "imm.",
+    "D\xc3\xa9g\xc3\xa2ts par \xc3\xa9l\xc3\xa9ment : \xc3\x97" "1 normal, \xc3\x97" "0.5 moiti\xc3\xa9, \xc3\x97" "2 double, \xc3\x97" "0 aucun",
+    "Alt\xc3\xa9rations : \xc3\x97 la chance du sort ou de la technique (\xc3\x97" "0 immunis\xc3\xa9)",
+    "immunis\xc3\xa9", "imm.",
     "Alt\xc3\xa9rations : aucune r\xc3\xa9sistance",
     "vaincu %d fois",
     "Pas encore essay\xc3\xa9" "s : %s", "(vaincu %d fois sur %d)",
@@ -360,7 +374,9 @@ static const Words W_FR = {
 static const Words W_ES = {
     { "Fuego", "Hielo", "Viento", "Explos.", "Tierra", "Oscur.", "Luz" },
     { "Aturdimiento", "Veneno", "Par\xc3\xa1lisis", "Encanto" },
-    "\xc3\x97 lo que recibe: \xc3\x97" "1 normal, \xc3\x97" "0.5 la mitad, \xc3\x97" "2 el doble, \xc3\x97" "0 inmune", "inmune", "inm.",
+    "Da\xc3\xb1o por elemento: \xc3\x97" "1 normal, \xc3\x97" "0.5 la mitad, \xc3\x97" "2 el doble, \xc3\x97" "0 ninguno",
+    "Estados: \xc3\x97 la probabilidad del hechizo o habilidad (\xc3\x97" "0 inmune)",
+    "inmune", "inm.",
     "Estados: sin resistencia",
     "derrotado %d veces",
     "A\xc3\xban sin probar: %s", "(derrotado %d de %d veces)",
@@ -370,7 +386,9 @@ static const Words W_ES = {
 static const Words W_IT = {
     { "Fuoco", "Ghiaccio", "Vento", "Esplos.", "Terra", "Oscur.", "Luce" },
     { "Stordimento", "Veleno", "Paralisi", "Charme" },
-    "\xc3\x97 quanto subisce: \xc3\x97" "1 normale, \xc3\x97" "0.5 met\xc3\xa0, \xc3\x97" "2 doppio, \xc3\x97" "0 immune", "immune", "imm.",
+    "Danni per elemento: \xc3\x97" "1 normale, \xc3\x97" "0.5 met\xc3\xa0, \xc3\x97" "2 doppio, \xc3\x97" "0 nessuno",
+    "Stati: \xc3\x97 la probabilit\xc3\xa0 della magia o abilit\xc3\xa0 (\xc3\x97" "0 immune)",
+    "immune", "imm.",
     "Stati: nessuna resistenza",
     "sconfitto %d volte",
     "Non ancora provati: %s", "(sconfitto %d volte su %d)",
@@ -745,21 +763,23 @@ static void res_value(int v, char* out, size_t cap, int pct) {
 
 /* ---------------------------------------------------------------- the panel */
 static uint32_t* g_rgb; static uint8_t* g_a; static uint8_t* g_out;
+static uint32_t* g_base;                       /* the backgrounds' colours (fill): where g_rgb differs, text was drawn */
 static int g_cap, LW, LH, g_rect[4], g_shown;
 static char g_sig[2048];
 
 static int grow(int w, int h) {
     if ((size_t)w * h > (size_t)g_cap) {
-        free(g_rgb); free(g_a); free(g_out);
+        free(g_rgb); free(g_a); free(g_out); free(g_base);
         g_cap = w * h; g_rgb = malloc((size_t)g_cap * 4); g_a = malloc((size_t)g_cap); g_out = malloc((size_t)g_cap * 4);
-        if (!g_rgb || !g_a || !g_out) { g_cap = 0; return 0; }
+        g_base = malloc((size_t)g_cap * 4);
+        if (!g_rgb || !g_a || !g_out || !g_base) { g_cap = 0; return 0; }
     }
     LW = w; LH = h;
     return 1;
 }
 static void fill(int x, int y, int w, int h, uint32_t c, int a) {
     for (int j = y < 0 ? 0 : y; j < y + h && j < LH; j++)
-        for (int i = x < 0 ? 0 : x; i < x + w && i < LW; i++) { g_rgb[j * LW + i] = c; g_a[j * LW + i] = (uint8_t)a; }
+        for (int i = x < 0 ? 0 : x; i < x + w && i < LW; i++) { g_rgb[j * LW + i] = g_base[j * LW + i] = c; g_a[j * LW + i] = (uint8_t)a; }
 }
 
 /* Text drawn into g_rgb: the alpha where letters were drawn becomes solid. */
@@ -798,7 +818,8 @@ const uint8_t* enemy_info_draw(int ww, int wh, int* rect) {
     if (!ng) { g_shown = 0; return NULL; }
 
     /* what it would show: if nothing changed (nor the window's size), the old layer stays */
-    char sig[2048]; size_t so = (size_t)snprintf(sig, sizeof sig, "%d %d %d %d %d|", ww, wh, g_left, g_need_hp, g_reveal_all);
+    float op = g_follow ? g_opacity : 1.0f;                     /* the backgrounds' opacity (the text's stays) */
+    char sig[2048]; size_t so = (size_t)snprintf(sig, sizeof sig, "%d %d %d %d %d %d|", ww, wh, g_left, g_need_hp, g_reveal_all, (int)(op * 100 + 0.5f));
     sync_list(gr, ng);
     for (int k = 0; k < ng && so < sizeof sig - 64; k++) {
         so += (size_t)snprintf(sig + so, sizeof sig - so, "%d:%u:%d:%d:", gr[k].id, (unsigned)list_word(gr[k].id), gr[k].mp, gr[k].n);
@@ -811,11 +832,11 @@ const uint8_t* enemy_info_draw(int ww, int wh, int* rect) {
 
     /* A card a kind of monster, from the window's top right corner: columns of two, the first card in the
      * corner and the second under it, the third left of the first and the fourth under that, ... (1-2 kinds:
-     * one column, 3-4: two, 5-6: three); the legend once, in a strip across the top. If it is too tall for the
+     * one column, 3-4: two, 5-6: three); in each, what the numbers mean above the elements and the status effects. If it is too tall for the
      * window, everything again a little smaller. */
     int cols = (ng + 1) / 2, rows = ng < 2 ? ng : 2;
-    const uint32_t BG = 0x0E1428, EDGE = 0x5A6CA8, WHITE = 0xFFFFFF, GREY = 0x9AA3BE, SOFT = 0xC8CEE0;
-    float px = wh * 0.026f; if (px < 15) px = 15; if (px > 30) px = 30;
+    const uint32_t BG = 0x0E1428, EDGE = 0x6A7CB8, WHITE = 0xFFFFFF, GREY = 0xB8C0D8, SOFT = 0xDDE2EE;
+    float px = wh * 0.034f; if (px < 19) px = 19; if (px > 38) px = 38;
     {   /* as wide as the room right of the small screen (g_left): the cards narrower and their text smaller */
         int left = g_left > 0 && g_left < ww - 150 ? g_left : 0;
         float room = (float)(ww - left) - px * 1.6f;            /* (the margins: px * 0.8 each side) */
@@ -825,18 +846,15 @@ const uint8_t* enemy_info_draw(int ww, int wh, int* rect) {
     }
     int W = 0, H = 0, m = 0;
     for (int attempt = 0; attempt < 8; attempt++, px *= 0.9f) {
-    float sp = px * 0.82f, cp = px * 0.72f;                    /* the smaller lines, the element cells */
+    float sp = px * 0.88f, cp = px * 0.8f;                     /* the smaller lines, the element cells */
     m = (int)(px * 0.8f); int pad = (int)(px * 0.6f), gapc = (int)(px * 0.5f);
     int pw = (int)(px * 21);                                    /* a card's width */
     W = cols * pw + (cols - 1) * gapc;
     int maxh = wh - 2 * m; if (maxh < 100) maxh = 100;
     if (!grow(W, maxh)) return NULL;
     int tw = pw - 2 * pad;
-    fill(0, 0, W, maxh, BG, 210);                               /* the legend's strip */
-    int y = line(pad, pad / 2, W - 2 * pad, cp, GREY, L->legend) + pad / 2;
-    frame(0, 0, W, y, EDGE);
-    fill(0, y, W, maxh - y, 0, 0);
-    int ry = y + gapc, over = 0;
+    fill(0, 0, W, maxh, 0, 0);
+    int y = 0, ry = 0, over = 0;                                /* (what the numbers mean: in each card) */
     for (int row = 0; row < rows; row++) {                      /* a row of cards: card c * 2 + row in column c */
         int bottom = ry;
         #define CARD_X(c) (W - ((c) + 1) * pw - (c) * gapc)     /* column c, counted from the right */
@@ -902,10 +920,11 @@ const uint8_t* enemy_info_draw(int ww, int wh, int* rect) {
             int gap = (int)(px * 0.2f); if (gap < 2) gap = 2;
             int cw = (tw - 6 * gap) / 7, ch = (int)(cp * 2.5f);
             y += pad / 3;
+            y = line(X, y, tw, cp, GREY, L->dmg_head) + pad / 4;   /* what their numbers mean: x damage */
             for (int e = 0; e < 7; e++) {
                 int v = mo->res[e], x = X + e * (cw + gap);
                 uint32_t fg, bg; res_colors(v, &fg, &bg);
-                if (!known[e]) { fg = 0x5E6788; bg = 0x121831; }  /* not learned yet: grey cells with ? */
+                if (!known[e]) { fg = 0x8890B4; bg = 0x121831; }  /* not learned yet: grey cells with ? */
                 fill(x, y, cw, ch, bg, 235);
                 fill(x, y, cw, 1, fg, 160); fill(x, y + ch - 1, cw, 1, fg, 160); fill(x, y, 1, ch, fg, 160); fill(x + cw - 1, y, 1, ch, fg, 160);
                 char nm[16]; snprintf(nm, sizeof nm, "%s", L->cell[e]);
@@ -917,6 +936,7 @@ const uint8_t* enemy_info_draw(int ww, int wh, int* rect) {
             }
             y += ch + pad / 2;
         }
+        if (n_st) y = line(X, y, tw, cp, GREY, L->st_head) + pad / 4;   /* what their numbers mean: x chance */
         if (n_known_st > 0) {                                   /* the status effects tried: a row per strength */
             int done[N_RES] = { 0 }, any = 0, lw = text_width(sp, "\xc3\x97" "0.25") + pad;
             for (;;) {
@@ -998,7 +1018,17 @@ const uint8_t* enemy_info_draw(int ww, int wh, int* rect) {
     }
     for (int i = 0; i < W * H; i++) {
         uint32_t c = g_rgb[i];
-        g_out[i * 4] = (uint8_t)(c >> 16); g_out[i * 4 + 1] = (uint8_t)(c >> 8); g_out[i * 4 + 2] = (uint8_t)c; g_out[i * 4 + 3] = g_a[i];
+        int a = g_a[i];
+        if (op < 1.0f && c == g_base[i]) {                      /* background (not text): see-through as set, */
+            int x = i % W, y = i / W, near = 0;                 /* but a pixel's outline around the letters stays */
+            for (int dy = -1; dy <= 1 && !near; dy++)
+                for (int dx = -1; dx <= 1; dx++) {
+                    int xx = x + dx, yy = y + dy;
+                    if (xx >= 0 && yy >= 0 && xx < W && yy < H && g_rgb[yy * W + xx] != g_base[yy * W + xx]) { near = 1; break; }
+                }
+            if (!near) a = (int)(a * op + 0.5f);
+        }
+        g_out[i * 4] = (uint8_t)(c >> 16); g_out[i * 4 + 1] = (uint8_t)(c >> 8); g_out[i * 4 + 2] = (uint8_t)c; g_out[i * 4 + 3] = (uint8_t)a;
     }
     LH = H;
     g_rect[0] = ww - m - W; if (g_rect[0] < 0) g_rect[0] = 0;   /* in the top right corner */
