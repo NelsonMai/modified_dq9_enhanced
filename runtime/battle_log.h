@@ -4,6 +4,7 @@
 #include <stdint.h>
 
 void battle_log_set(int on);                /* kept and shown at all (Mods > Battle log) */
+void battle_log_opacity(float a);           /* widescreen's small screen opacity (O), 0.1-1: the background follows it if set */
 /* battle_log.ini: how many lines the panel shows, whether the battles' files are written (in the
  * ini's folder); written with the defaults if missing. */
 void battle_log_load(const char* path);

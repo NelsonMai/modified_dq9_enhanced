@@ -43,12 +43,15 @@ uint64_t overlays_loaded_mask(void);          /* dispatch.c: bit n = overlay n i
 
 static int g_on = 1;
 static int g_lines = 10, g_file = 1;          /* battle_log.ini (keep_file: files only while the battle log is on) */
+static int g_follow = 1;                       /* battle_log.ini: the background as see-through as the small screen */
+static float g_opacity = 1.0f, g_drawn_op = -1;  /* ...that (widescreen's small screen, O), 0.1-1; as last drawn */
 static char g_dir[1024] = "mods/battle_log/"; /* the ini's folder: the battles' files go there (battle_log_load sets it) */
 static char g_ini_path[1024] = "mods/battle_log/battle_log.ini";
 static char g_newest[1100];
 static void files_convert(void);
 
 void battle_log_set(int on) { g_on = on; }
+void battle_log_opacity(float a) { g_opacity = a < 0.1f ? 0.1f : a > 1 ? 1 : a; }
 
 static const char* const INI_TEXT =
     "# DQIX battle log (Mods > Battle log): the lines the game shows in battles, in order.\n"
@@ -57,7 +60,10 @@ static const char* const INI_TEXT =
     "# Also keep the last 5 battles in files next to this one, each named after the time it was saved,\n"
     "# e.g. battle_log_2026-12-03_13-34-22.txt (a sixth deletes the oldest): 1 or 0 (0: only the current battle, in the panel)\n"
     "keep_file = %d\n"
-    "version = 3\n";
+    "# The panel's background as see-through as widescreen's small screen (O, or small_screen_opacity in\n"
+    "# settings.ini: 100, 75, 50 or 25%%; the text stays as it is): 1 or 0 (0: always the same)\n"
+    "follow_small_screen_opacity = %d\n"
+    "version = 4\n";
 
 void battle_log_load(const char* path) {
     {   /* the battles' files: in the ini's folder */
@@ -70,7 +76,7 @@ void battle_log_load(const char* path) {
     FILE* f = fopen(path, "r");
     if (!f) {                                                   /* not there yet: write it with the defaults */
         f = fopen(path, "w");
-        if (f) { fprintf(f, INI_TEXT, g_lines, g_file); fclose(f); }
+        if (f) { fprintf(f, INI_TEXT, g_lines, g_file, g_follow); fclose(f); }
         return;
     }
     char line[256];
@@ -81,12 +87,13 @@ void battle_log_load(const char* path) {
         int v = atoi(val); if (v < 0) v = 0;
         if (!strcmp(key, "lines")) g_lines = v > 40 ? 40 : v;
         else if (!strcmp(key, "keep_file")) { g_file = v != 0; has_keep = 1; }   /* (not "file": the first version wrote file = 1) */
+        else if (!strcmp(key, "follow_small_screen_opacity")) g_follow = v != 0;
         else if (!strcmp(key, "version")) version = v;
     }
     fclose(f);
-    if (!has_keep || version < 3) {                             /* an earlier version's file: written again, its values kept */
+    if (!has_keep || version < 4) {                             /* an earlier version's file: written again, its values kept */
         f = fopen(path, "w");
-        if (f) { fprintf(f, INI_TEXT, g_lines, g_file); fclose(f); }
+        if (f) { fprintf(f, INI_TEXT, g_lines, g_file, g_follow); fclose(f); }
     }
 }
 
@@ -410,21 +417,23 @@ void battle_log_scroll(int notches) {
 
 /* ---------------------------------------------------------------- the panel */
 static uint32_t* g_rgb; static uint8_t* g_a; static uint8_t* g_out;
+static uint32_t* g_base;                       /* the backgrounds' colours (fill): where g_rgb differs, text was drawn */
 static int g_cap, LW, LH, g_rect[4], g_shown, g_ww, g_wh;
 int battle_log_shown(int* rect) { if (rect) memcpy(rect, g_rect, sizeof g_rect); return g_shown; }
 
 static int grow(int w, int h) {
     if ((size_t)w * h > (size_t)g_cap) {
-        free(g_rgb); free(g_a); free(g_out);
+        free(g_rgb); free(g_a); free(g_out); free(g_base);
         g_cap = w * h; g_rgb = malloc((size_t)g_cap * 4); g_a = malloc((size_t)g_cap); g_out = malloc((size_t)g_cap * 4);
-        if (!g_rgb || !g_a || !g_out) { g_cap = 0; return 0; }
+        g_base = malloc((size_t)g_cap * 4);
+        if (!g_rgb || !g_a || !g_out || !g_base) { g_cap = 0; return 0; }
     }
     LW = w; LH = h;
     return 1;
 }
 static void fill(int x, int y, int w, int h, uint32_t c, int a) {
     for (int j = y < 0 ? 0 : y; j < y + h && j < LH; j++)
-        for (int i = x < 0 ? 0 : x; i < x + w && i < LW; i++) { g_rgb[j * LW + i] = c; g_a[j * LW + i] = (uint8_t)a; }
+        for (int i = x < 0 ? 0 : x; i < x + w && i < LW; i++) { g_rgb[j * LW + i] = g_base[j * LW + i] = c; g_a[j * LW + i] = (uint8_t)a; }
 }
 
 /* the panel's title and "n new below" in the game's language */
@@ -471,13 +480,15 @@ static int rich(int x, int y, int max_w, float px, uint32_t c, uint32_t hl, cons
 const uint8_t* battle_log_draw(int ww, int wh, int* rect) {
     rect[0] = rect[1] = rect[2] = rect[3] = 0;
     if (!g_on || !g_lines || !g_battle || !g_n || !text_ready()) { g_shown = 0; return NULL; }
-    if (g_shown && !g_changed && ww == g_ww && wh == g_wh) { memcpy(rect, g_rect, sizeof g_rect); return NULL; }
+    float op = g_follow ? g_opacity : 1.0f;                     /* the backgrounds' opacity (the text's stays) */
+    if (g_shown && !g_changed && ww == g_ww && wh == g_wh && op == g_drawn_op) { memcpy(rect, g_rect, sizeof g_rect); return NULL; }
 
-    float px = wh * 0.022f; if (px < 13) px = 13; if (px > 26) px = 26;
+    float px = wh * 0.029f; if (px < 17) px = 17; if (px > 34) px = 34;   /* (as the enemy info's, about 30% over the first size) */
     int m = (int)(px * 0.9f), pad = (int)(px * 0.55f);
     int pw = (int)(px * 24); if (pw > ww * 2 / 5) pw = ww * 2 / 5; if (pw < 240) pw = 240;
     int maxh = wh / 2; if (maxh < 120) maxh = 120;
-    const uint32_t BG = 0x0E1428, EDGE = 0x5A6CA8, GREY = 0x9AA3BE, NUM = 0xFFE066;
+    const uint32_t BG = 0x0E1428, EDGE = 0x6A7CB8, GREY = 0xB8C0D8, NUM = 0xFFE066, RULE = 0x4A5890;
+    const float sp = px * 0.88f;                                /* the title, turns and "new below" */
     const uint32_t COL[2] = { 0xB4D2FF, 0xFFB98A };             /* the party light blue, the monsters orange */
     int tw = pw - 2 * pad;
     int lh = (int)(px * 1.25f), foot = g_scroll ? lh : 0;
@@ -497,19 +508,19 @@ const uint8_t* battle_log_draw(int ww, int wh, int* rect) {
     if (!grow(pw, maxh)) return NULL;
     fill(0, 0, pw, maxh, BG, 190);
     int y = pad;
-    text_draw(g_rgb, LW, LH, pad, y, px * 0.8f, GREY, title());
+    text_draw(g_rgb, LW, LH, pad, y, sp, GREY, title());
     if (g_scroll) {                                             /* where in the battle: lines first-last of n */
         char pos[48]; snprintf(pos, sizeof pos, "%d-%d / %d", first + 1, last + 1, g_n);
-        text_draw(g_rgb, LW, LH, pad + tw - text_width(px * 0.8f, pos), y, px * 0.8f, GREY, pos);
+        text_draw(g_rgb, LW, LH, pad + tw - text_width(sp, pos), y, sp, GREY, pos);
     }
     y += lh;
-    fill(pad, y, tw, 1, 0x34406A, 255); y += pad / 2;
+    fill(pad, y, tw, 1, RULE, 255); y += pad / 2;
     for (int i = first; i <= last && y < maxh - lh; i++) {
         if (g_keep[i].kind == K_TURN) {                         /* "Turn 2" between two thin lines */
-            int w = text_width(px * 0.8f, g_keep[i].s), cx = pad + (tw - w) / 2, my = y + lh / 2;
-            fill(pad, my, cx - pad - pad / 2, 1, 0x34406A, 255);
-            fill(cx + w + pad / 2, my, pad + tw - (cx + w + pad / 2), 1, 0x34406A, 255);
-            text_draw(g_rgb, LW, LH, cx, y + (int)(px * 0.1f), px * 0.8f, GREY, g_keep[i].s);
+            int w = text_width(sp, g_keep[i].s), cx = pad + (tw - w) / 2, my = y + lh / 2;
+            fill(pad, my, cx - pad - pad / 2, 1, RULE, 255);
+            fill(cx + w + pad / 2, my, pad + tw - (cx + w + pad / 2), 1, RULE, 255);
+            text_draw(g_rgb, LW, LH, cx, y + (int)(px * 0.1f), sp, GREY, g_keep[i].s);
             y += lh;
             continue;
         }
@@ -520,20 +531,29 @@ const uint8_t* battle_log_draw(int ww, int wh, int* rect) {
     }
     if (g_scroll) {                                             /* scrolled back: how many are below */
         char t[64]; snprintf(t, sizeof t, new_below(), g_scroll);
-        text_draw(g_rgb, LW, LH, pad, y, px * 0.8f, NUM, t);
+        text_draw(g_rgb, LW, LH, pad, y, sp, NUM, t);
         y += lh;
     }
     int ph = y + pad; if (ph > maxh) ph = maxh;
-    for (int i = 0; i < pw; i++) { g_rgb[i] = EDGE; g_a[i] = 230; g_rgb[(ph - 1) * LW + i] = EDGE; g_a[(ph - 1) * LW + i] = 230; }
-    for (int j = 0; j < ph; j++) { g_rgb[j * LW] = EDGE; g_a[j * LW] = 230; g_rgb[j * LW + pw - 1] = EDGE; g_a[j * LW + pw - 1] = 230; }
+    fill(0, 0, pw, 1, EDGE, 230); fill(0, ph - 1, pw, 1, EDGE, 230); fill(0, 0, 1, ph, EDGE, 230); fill(pw - 1, 0, 1, ph, EDGE, 230);
     for (int i = 0; i < pw * ph; i++) {
         uint32_t c = g_rgb[i];
-        g_out[i * 4] = (uint8_t)(c >> 16); g_out[i * 4 + 1] = (uint8_t)(c >> 8); g_out[i * 4 + 2] = (uint8_t)c; g_out[i * 4 + 3] = g_a[i];
+        int a = g_a[i];
+        if (op < 1.0f && c == g_base[i]) {                      /* background (not text): see-through as set, */
+            int x = i % pw, yy = i / pw, near = 0;              /* but a pixel's outline around the letters stays */
+            for (int dy = -1; dy <= 1 && !near; dy++)
+                for (int dx = -1; dx <= 1; dx++) {
+                    int xx = x + dx, y2 = yy + dy;
+                    if (xx >= 0 && y2 >= 0 && xx < pw && y2 < ph && g_rgb[y2 * pw + xx] != g_base[y2 * pw + xx]) { near = 1; break; }
+                }
+            if (!near) a = (int)(a * op + 0.5f);
+        }
+        g_out[i * 4] = (uint8_t)(c >> 16); g_out[i * 4 + 1] = (uint8_t)(c >> 8); g_out[i * 4 + 2] = (uint8_t)c; g_out[i * 4 + 3] = (uint8_t)a;
     }
     LH = ph;
     g_rect[0] = ww - m - pw; g_rect[1] = m; g_rect[2] = pw; g_rect[3] = ph;
     memcpy(rect, g_rect, sizeof g_rect);
-    g_shown = 1; g_changed = 0; g_ww = ww; g_wh = wh;
+    g_shown = 1; g_changed = 0; g_ww = ww; g_wh = wh; g_drawn_op = op;
     return g_out;
 }
 
