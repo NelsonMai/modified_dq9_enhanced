@@ -67,7 +67,7 @@ static const char* const INI_TEXT =
     "# once it has dropped; per monster, for all save files (enemy_info_learned.txt).\n"
     "# How many times a monster must have been defeated before its HP, MP, EXP and gold show\n"
     "defeats_hp_mp = %d\n"
-    "# How many of a monster's elements and status effects not known yet Eye for Trouble teaches, at random\n"
+    "# How many of a monster's elements, status effects and drops not known yet Eye for Trouble teaches, at random\n"
     "# (when it works on that monster; 0: none)\n"
     "eye_for_trouble = %d\n"
     "# When it shows: examine (while the battle's Examine message is open) or always (the whole battle)\n"
@@ -647,15 +647,21 @@ void enemy_info_damage(const Cpu* c) {
 
 /* func_ov024_021dfe9c (wrap.txt), Eye for Trouble (effect handler 45): (battle, r1 the user, r2 the target).
  * It returns 0 if it did nothing. When it works the panel learns more about that monster: eye_for_trouble
- * (enemy_info.ini, default 5) of its elements or status effects not known yet, chosen at random. (The game itself marks the monster for its
- * Defeated Monster List; after the battle is won the list knows both drops, see list_word.) */
+ * (enemy_info.ini, default 5) of what isn't known yet, chosen at random: its 7 elements, 14 status effects
+ * and the drops it has (that can drop: as the panel shows them), up to 23. (The game itself also marks the
+ * monster for its Defeated Monster List, which then knows both drops too, see list_word.) */
 void wrap_eye_orig(Cpu* c);
 void wrap_eye(Cpu* c) {
     int id = monster_id(c->r[2]);
     wrap_eye_orig(c);
     if (!id || !c->r[0] || g_reveal_all || g_eye <= 0) return;
-    int pool[N_RES], n = 0;
+    int pool[N_RES + 2], n = 0;
     for (int e = 0; e < N_RES; e++) if (RES_NAME(e) && e != 7 && !tried(id, e + 1)) pool[n++] = e + 1;
+    for (int k = 0; k < 2; k++) {                               /* the drops (as the panel lists them) */
+        const Mon* mo = g_mon && id < MAX_ID && g_mon[id].have ? &g_mon[id] : NULL;
+        if (!mo || !mo->drop[k] || (g_chance[0] && g_chance[mo->dcls[k]] == 0)) continue;
+        if (!tried(id, DROP_SLOT + k)) pool[n++] = DROP_SLOT + k;
+    }
     static int log = -1; if (log < 0) log = getenv("DQIX_ENEMYINFO") != NULL;
     if (log) fprintf(stderr, "eye f%llu target id %d unknown %d teaches %d\n", (unsigned long long)g_frame, id, n, g_eye < n ? g_eye : n);
     uint32_t r = (uint32_t)(g_frame * 2654435761u) ^ (uint32_t)rand();
