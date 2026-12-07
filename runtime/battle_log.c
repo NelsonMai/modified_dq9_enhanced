@@ -21,6 +21,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <ctype.h>
 #include <time.h>
 #include "battle_log.h"
 #include "enemy_info.h"
@@ -262,6 +263,11 @@ static int starts_with_name(const char* s, const char* name) {
     }
     return 0;
 }
+/* Every monster of the battle gone (defeated or fled), after some were seen: the rewards, the level-ups */
+static int battle_won(void) {
+    char now[8][64];
+    return g_nnames && enemy_info_battle_names(now, 8) == 0;
+}
 static int kind_of(const char* s) {
     char now[8][64]; int n = enemy_info_battle_names(now, 8);
     for (int i = 0; i < n; i++) {
@@ -319,6 +325,20 @@ static void add(const char* s) {
     if (log) fprintf(stderr, "battlelog f%llu [%s] %s\n", (unsigned long long)g_frame, g_kind == K_MONSTER ? "monster" : "party", s);
 }
 
+/* The game's codes in its text, written as "<DE99>" ... "<DE66>" (the German text's colour for an ability's
+ * name, and back): hex digits between < and >, taken out (the game draws them as colours, not letters). */
+static void strip_codes(char* s) {
+    char* w = s;
+    for (const char* r = s; *r; ) {
+        if (*r == '<') {
+            const char* q = r + 1; while (isxdigit((unsigned char)*q)) q++;
+            if (*q == '>' && q - r - 1 >= 2 && q - r - 1 <= 8) { r = q + 1; continue; }
+        }
+        *w++ = *r++;
+    }
+    *w = 0;
+}
+
 /* A message's lines: ended by 01 FF (any byte under 32 before an FF) or a line break, the game's letters made
  * UTF-8; a line that doesn't end a sentence was wrapped by the game and goes on in the next one. */
 static void add_message(const char* m) {
@@ -334,6 +354,7 @@ static void add_message(const char* m) {
         }
         if (n) {
             char out[256]; decode_name(raw, out, sizeof out);
+            strip_codes(out);
             int blank = 1; for (const char* q = out; *q; q++) if (*q != ' ') { blank = 0; break; }
             if (!blank) add(out);
         }
@@ -356,7 +377,8 @@ void battle_log_frame(void) {
         file_line(NULL, 1);
         snprintf(g_last, sizeof g_last, "%s", g_before);        /* what was shown before isn't this battle's */
     }
-    if (top_menu() && g_n) g_menu_seen = 1;                    /* (it shows for a moment before the battle's first lines too) */
+    if (top_menu() && g_n && !battle_won()) g_menu_seen = 1;   /* (it shows for a moment before the battle's first lines too, */
+                                                                /* and on and off while the rewards are shown: no turns then) */
     if (strcmp(m, g_last)) {
         snprintf(g_last, sizeof g_last, "%s", m);
         if (m[0]) add_message(m);
