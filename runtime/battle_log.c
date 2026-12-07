@@ -107,7 +107,12 @@ static int valid(uint32_t a) { return (a >> 22) == (0x02000000u >> 22); }
 static uint8_t r8(uint32_t a) { return g_main_ram[(a - 0x02000000u) & (MAIN_RAM_SIZE - 1)]; }
 static uint32_t r32(uint32_t a) { return (uint32_t)r8(a) | (uint32_t)r8(a + 1) << 8 | (uint32_t)r8(a + 2) << 16 | (uint32_t)r8(a + 3) << 24; }
 
-static int in_battle(void) { return (overlays_loaded_mask() & 1) && valid(r32(GAMESTATE + 8)); }
+/* A battle: its menu object exists (BATTLE_MENU, overlay 0's) from the battle's start until after the
+ * rewards and level-ups, and only then. (Overlay 0 and the party's data stay in memory in the field too:
+ * checking only those, a "battle" began when the game was loaded and never ended, so the file was only
+ * written when the game quit, with the field's messages in it.) */
+#define BATTLE_MENU 0x02184290u                                 /* overlay 0: the battle menu (see enemy_info.c) */
+static int in_battle(void) { return (overlays_loaded_mask() & 1) && valid(r32(BATTLE_MENU)) && valid(r32(GAMESTATE + 8)); }
 
 /* the message being shown, as the game holds it (up to the first 0) */
 static void message(char* out, int cap) {
@@ -135,7 +140,6 @@ static int g_scroll, g_unseen;                                  /* lines scrolle
 static char g_last[MSG_MAX];                                    /* the last message read */
 static char g_before[MSG_MAX];                                  /* the last message before this battle (not its own) */
 
-#define BATTLE_MENU 0x02184290u                                 /* overlay 0: the battle menu (see enemy_info.c) */
 static int top_menu(void) {
     uint32_t m = r32(BATTLE_MENU);
     return valid(m) && r8(m + 0x18C) == 4 && !r8(m + 0x346);
