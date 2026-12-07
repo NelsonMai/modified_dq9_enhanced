@@ -189,6 +189,7 @@ const MenuItem g_menu_items[] = {
         IT(MI_TMITEMS, "Item &numbers for transmog (transmog_items.txt)...", NULL),
         SEP,
         IT(MI_ENEMYINFO, "&Enemy info in battles: HP, weaknesses and resistances (learned by trying them)", NULL),
+        SEP,
         IT(MI_BATTLELOG, "&Battle log: the current battle's lines in a panel", NULL),
         IT(MI_BLOGFILE, "Open the &last battle's file (mods/battle_log/battle_log.ini: keep_file = 1)", NULL),
         SEP,
