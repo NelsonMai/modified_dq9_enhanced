@@ -2495,6 +2495,7 @@ static void menu_sync(void) {
     menu_check(MI_TRANSMOG, g_transmog);
     menu_check(MI_ENEMYINFO, g_enemy_info);
     menu_check(MI_BATTLELOG, g_battle_log);
+    menu_check(MI_EIREVEAL, enemy_info_reveal_all());
     for (int i = MI_CH_FIRST; i <= MI_CH_LAST; i++) { menu_check(i, cheats_checked(i)); menu_enable(i, cheats_available() || i == MI_CH_HELP); }
     menu_check(MI_SOFT_SHADOWS, g_gl_soft_alpha != 0); menu_enable(MI_SOFT_SHADOWS, g_gl && !g_classic);
     menu_check(MI_SMOOTH_SHADE, g_gl_soft_shade != 0); menu_enable(MI_SMOOTH_SHADE, g_gl && !g_classic);
@@ -3884,6 +3885,7 @@ static void do_action(int id) {
     int relayout = 0;
     {   const char* cmsg;                                        /* the Cheats menu (cheats.c) */
         if (cheats_action(id, &cmsg)) {
+            if (id == MI_CH_ALLOFF) enemy_info_set_reveal_all(0);  /* (the enemy info's cheat too) */
             if (id == MI_CH_HELP)
                 info_box(SDL_MESSAGEBOX_INFORMATION, "Cheats",
                     "All cheats and codes... opens the big list: over a hundred cheats and the Action Replay codes that fit your ROM, "
@@ -4040,6 +4042,13 @@ static void do_action(int id) {
         g_enemy_info = !g_enemy_info;
         mods_folder(); enemy_info_load(EI_DIR "/enemy_info.ini"); enemy_info_set(g_enemy_info);
         notice(g_enemy_info ? "Enemy info on: choose Examine in a battle (mods/enemy_info/enemy_info.ini: how it learns)" : "Enemy info off");
+        break;
+    case MI_EIREVEAL:                                            /* Cheats: the enemy info shows everything */
+        mods_folder(); enemy_info_load(EI_DIR "/enemy_info.ini");
+        enemy_info_set_reveal_all(!enemy_info_reveal_all());
+        notice(enemy_info_reveal_all() ? (g_enemy_info ? "Enemy info: everything about every monster shown (a cheat)"
+                                                       : "Enemy info: everything shown (a cheat; Mods > Enemy info turns the panel on)")
+                                       : "Enemy info: only what you learned");
         break;
     case MI_BATTLELOG:
         g_battle_log = !g_battle_log;

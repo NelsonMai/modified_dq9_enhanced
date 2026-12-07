@@ -237,6 +237,8 @@ const MenuItem g_menu_items[] = {
             IT(MI_CH_ITEMS99, "&99 of every item you have", NULL),
         END,
         SEP,
+        IT(MI_EIREVEAL, "&Enemy info: show everything about every monster at once (Mods > Enemy info)", NULL),
+        SEP,
         IT(MI_CH_ALLOFF, "&Turn off every cheat", NULL),
         IT(MI_CH_HELP, "&What is this?", NULL),
     END,
