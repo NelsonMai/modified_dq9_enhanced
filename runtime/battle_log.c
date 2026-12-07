@@ -29,7 +29,11 @@
 #include "romfs.h"
 #include "text.h"
 #ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
 #include <windows.h>                          /* (FindFirstFileA: the battles' files) */
+#undef near                                   /* (windows.h's; not a name here) */
+#undef far
 #else
 #include <dirent.h>
 #endif
@@ -541,13 +545,13 @@ const uint8_t* battle_log_draw(int ww, int wh, int* rect) {
         uint32_t c = g_rgb[i];
         int a = g_a[i];
         if (op < 1.0f && c == g_base[i]) {                      /* background (not text): see-through as set, */
-            int x = i % pw, yy = i / pw, near = 0;              /* but a pixel's outline around the letters stays */
-            for (int dy = -1; dy <= 1 && !near; dy++)
+            int x = i % pw, yy = i / pw, by_text = 0;              /* but a pixel's outline around the letters stays */
+            for (int dy = -1; dy <= 1 && !by_text; dy++)
                 for (int dx = -1; dx <= 1; dx++) {
                     int xx = x + dx, y2 = yy + dy;
-                    if (xx >= 0 && y2 >= 0 && xx < pw && y2 < ph && g_rgb[y2 * pw + xx] != g_base[y2 * pw + xx]) { near = 1; break; }
+                    if (xx >= 0 && y2 >= 0 && xx < pw && y2 < ph && g_rgb[y2 * pw + xx] != g_base[y2 * pw + xx]) { by_text = 1; break; }
                 }
-            if (!near) a = (int)(a * op + 0.5f);
+            if (!by_text) a = (int)(a * op + 0.5f);
         }
         g_out[i * 4] = (uint8_t)(c >> 16); g_out[i * 4 + 1] = (uint8_t)(c >> 8); g_out[i * 4 + 2] = (uint8_t)c; g_out[i * 4 + 3] = (uint8_t)a;
     }

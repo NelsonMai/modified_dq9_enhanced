@@ -1036,13 +1036,13 @@ const uint8_t* enemy_info_draw(int ww, int wh, int* rect) {
         uint32_t c = g_rgb[i];
         int a = g_a[i];
         if (op < 1.0f && c == g_base[i]) {                      /* background (not text): see-through as set, */
-            int x = i % W, y = i / W, near = 0;                 /* but a pixel's outline around the letters stays */
-            for (int dy = -1; dy <= 1 && !near; dy++)
+            int x = i % W, y = i / W, by_text = 0;                 /* but a pixel's outline around the letters stays */
+            for (int dy = -1; dy <= 1 && !by_text; dy++)
                 for (int dx = -1; dx <= 1; dx++) {
                     int xx = x + dx, yy = y + dy;
-                    if (xx >= 0 && yy >= 0 && xx < W && yy < H && g_rgb[yy * W + xx] != g_base[yy * W + xx]) { near = 1; break; }
+                    if (xx >= 0 && yy >= 0 && xx < W && yy < H && g_rgb[yy * W + xx] != g_base[yy * W + xx]) { by_text = 1; break; }
                 }
-            if (!near) a = (int)(a * op + 0.5f);
+            if (!by_text) a = (int)(a * op + 0.5f);
         }
         g_out[i * 4] = (uint8_t)(c >> 16); g_out[i * 4 + 1] = (uint8_t)(c >> 8); g_out[i * 4 + 2] = (uint8_t)c; g_out[i * 4 + 3] = (uint8_t)a;
     }
