@@ -847,7 +847,8 @@ const uint8_t* enemy_info_draw(int ww, int wh, int* rect) {
     int W = 0, H = 0, m = 0;
     for (int attempt = 0; attempt < 8; attempt++, px *= 0.9f) {
     float sp = px * 0.88f, cp = px * 0.8f;                     /* the smaller lines, the element cells */
-    m = (int)(px * 0.8f); int pad = (int)(px * 0.6f), gapc = (int)(px * 0.5f);
+    m = (int)(wh / 96.0f + 0.5f); if (m < 2) m = 2;            /* from the corner: as the small screen (2 DS pixels) */
+    int pad = (int)(px * 0.6f), gapc = (int)(px * 0.5f);
     int pw = (int)(px * 21);                                    /* a card's width */
     W = cols * pw + (cols - 1) * gapc;
     int maxh = wh - 2 * m; if (maxh < 100) maxh = 100;

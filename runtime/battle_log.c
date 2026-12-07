@@ -437,7 +437,8 @@ const uint8_t* battle_log_draw(int ww, int wh, int* rect) {
     if (g_shown && !g_changed && ww == g_ww && wh == g_wh && op == g_drawn_op) { memcpy(rect, g_rect, sizeof g_rect); return NULL; }
 
     float px = wh * 0.029f; if (px < 17) px = 17; if (px > 34) px = 34;   /* (as the enemy info's, about 30% over the first size) */
-    int m = (int)(px * 0.9f), pad = (int)(px * 0.55f);
+    int m = (int)(wh / 96.0f + 0.5f), pad = (int)(px * 0.55f);  /* from the corner: as the small screen (2 DS pixels) */
+    if (m < 2) m = 2;
     int pw = (int)(px * 24); if (pw > ww * 2 / 5) pw = ww * 2 / 5; if (pw < 240) pw = 240;
     int maxh = wh / 2; if (maxh < 120) maxh = 120;
     const uint32_t BG = 0x0E1428, EDGE = 0x6A7CB8, GREY = 0xB8C0D8, NUM = 0xFFE066, RULE = 0x4A5890;
