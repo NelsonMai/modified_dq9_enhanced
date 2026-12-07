@@ -14,15 +14,17 @@
 > - **Mods > Battle log** (off by default): the current battle's lines, in order, in a panel in the top right corner;
 >   `mods/battle_log/battle_log.ini` sets how many, and `keep_file = 1` also keeps the last 5 battles in `mods/battle_log`, each named after the time it was saved (`battle_log_2026-12-03_13-34-22.txt`)
 >   (branch `enemy_info`). The mods' files of earlier versions, next to the game, or in `mods/` itself, are moved into each mod's folder by themselves.
-> - **Transmog's files in a folder of their own**: `transmog.ini` and `transmog_items.txt` are in `mods/transmog/`; the
->   ones next to the game are moved there by themselves (branch `transmog_folder`).
+> - **Transmog outfits**: **Mods > Outfits** keeps up to 10 outfits, each a text file in `mods/transmog/` to import and
+>   export, put on any party member; **Mods > How transmog works** shows `mods/transmog/README.txt` in the game. They replace
+>   `transmog.ini`: its looks become outfits 1-10 by themselves and it is kept as `transmog_old.ini` (deprecated, not read)
+>   (branch `transmog_outfit`).
 > - **Modified ROMs (ROM hacks)**: the changes of [sackchief/dqix-enhanced#55](https://github.com/sackchief/dqix-enhanced/pull/55):
 >   hacks that add code blocks of their own, European hacks, up to 0.5% of changed calls allowed (listed in
 >   `build/region/mismatches.txt`), calls into a hack's code compiled (branch `modified-roms`).
 > - **Linux fixes** (also the Steam Deck): built with BUILD.sh's own build tools, the game uses the system's graphics
 >   drivers, not the build tools' copies (no software rendering, no black screen in Steam's Game Mode;
 >   [#72](https://github.com/sackchief/dqix-enhanced/issues/72)); Steam's on-screen keyboard no longer comes up by itself;
->   the menu's "open" entries (transmog.ini, folders) find their files (branch `linux_fixes`).
+>   the menu's "open" entries (files, folders) find their files (branch `linux_fixes`).
 
 # DQIX Enhanced
 
