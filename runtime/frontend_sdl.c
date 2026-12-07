@@ -125,7 +125,8 @@ static void mods_folder(void) {
 }
 /* Transmog's files are in a folder of their own, mods/transmog/ next to the game. transmog_folder()
  * makes it and moves the files of earlier versions, next to the game, into it (one that is already
- * there stays; the one next to the game is then left alone). */
+ * there stays; the one next to the game is then left alone). An old transmog.ini only before the
+ * outfits exist (no wearing.ini yet): transmog.c then makes it outfits and transmog_old.ini. */
 #define TM_DIR "mods/transmog"
 static void transmog_readme_write(void);
 static void transmog_folder(void) {
@@ -141,6 +142,7 @@ static void transmog_folder(void) {
         if (!f) continue;
         fclose(f);
         if ((f = fopen(to, "r"))) { fclose(f); continue; }
+        if (i == 0 && (f = fopen(TM_DIR "/wearing.ini", "r"))) { fclose(f); continue; }   /* (outfits already: left alone) */
         rename(FILES[i], to);
     }
 }
