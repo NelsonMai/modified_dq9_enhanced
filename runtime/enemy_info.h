@@ -5,6 +5,8 @@
 #include <stdint.h>
 
 void enemy_info_set(int on);                /* shown at all (Mods > Enemy info in battles) */
+int  enemy_info_reveal_all(void);           /* the cheat: everything about every monster shown at once */
+void enemy_info_set_reveal_all(int on);     /* ...switched (and kept in enemy_info.ini as reveal_all) */
 void enemy_info_opacity(float a);          /* widescreen's small screen opacity (O), 0.1-1: the background follows it if set */
 /* enemy_info.ini (mods/enemy_info/ next to the game): the defeats before HP and MP show, whether it shows
  * only while Examine is open, the reveal_all cheat; written with the defaults if missing. Also

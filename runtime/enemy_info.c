@@ -59,6 +59,7 @@ static int g_eye = 8;                                                /* enemy_in
 static int g_follow = 1;                                             /* enemy_info.ini: the background as see-through as the small screen */
 static float g_opacity = 1.0f;                                       /* ...that (widescreen's small screen, O), 0.1-1 */
 static int g_reveal_all;                                             /* the cheat: everything shown at once */
+static char g_ini_path[1024];                                        /* enemy_info.ini (enemy_info_load) */
 static char g_learned_path[1024] = "mods/enemy_info/enemy_info_learned.txt";   /* (enemy_info_load sets it from the ini's folder) */
 
 void enemy_info_set(int on) { g_on = on; }
@@ -89,6 +90,7 @@ static void learned_save(void);
 static int g_tried_dirty;
 
 void enemy_info_load(const char* path) {
+    snprintf(g_ini_path, sizeof g_ini_path, "%s", path);
     {   /* enemy_info_learned.txt in the ini's folder */
         const char* sl = strrchr(path, '/'); const char* bs = strrchr(path, '\\'); if (bs > sl) sl = bs;
         int n = sl ? (int)(sl - path + 1) : 0;
@@ -124,6 +126,14 @@ void enemy_info_load(const char* path) {
         if (f) { fprintf(f, INI_TEXT, g_need_hp, g_eye, g_always ? "always" : "examine", g_follow, g_reveal_all); fclose(f); }
     }
     learned_load();
+}
+int enemy_info_reveal_all(void) { return g_reveal_all; }
+/* The cheat (Cheats > Enemy info: show everything), kept in enemy_info.ini as reveal_all. */
+void enemy_info_set_reveal_all(int on) {
+    g_reveal_all = on != 0;
+    if (!g_ini_path[0]) return;
+    FILE* f = fopen(g_ini_path, "w");
+    if (f) { fprintf(f, INI_TEXT, g_need_hp, g_eye, g_always ? "always" : "examine", g_follow, g_reveal_all); fclose(f); }
 }
 
 /* ---------------------------------------------------------------- the game's memory */
