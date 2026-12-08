@@ -109,7 +109,9 @@ static void mods_folder(void) {
     /* the earlier versions' files: next to the game (the first ones), then in mods/ itself */
     static const struct { const char* name; const char* dir; } FILES[] = {
         { "enemy_info.ini", EI_DIR }, { "enemy_info_learned.txt", EI_DIR }, { "battle_log.ini", BL_DIR },
-        { "battle_log.txt", BL_DIR },   /* (the battle log's older .1-.4 and dated files: battle_log.c moves them) */
+        { "battle_log.txt", BL_DIR }, { "battle_log.1.txt", BL_DIR }, { "battle_log.2.txt", BL_DIR },
+        { "battle_log.3.txt", BL_DIR }, { "battle_log.4.txt", BL_DIR },   /* (then given dated names by battle_log.c, which
+                                                                         * also moves the dated ones from mods/) */
     };
     for (size_t i = 0; i < sizeof FILES / sizeof FILES[0]; i++)
         for (int where = 0; where < 2; where++) {
