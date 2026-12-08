@@ -16,7 +16,7 @@
 >   (branch `enemy_info`). The mods' files of earlier versions, next to the game, or in `mods/` itself, are moved into each mod's folder by themselves.
 > - **Transmog outfits**: **Mods > Outfits** keeps up to 10 outfits, each a text file in `mods/transmog/` to import and
 >   export, put on any party member; **Mods > How transmog works** shows `mods/transmog/README.txt` in the game. They replace
->   `transmog.ini`: its looks become outfits 1-10 by themselves and it is kept as `transmog_old.ini` (deprecated, not read)
+>   `transmog.ini`: its looks become outfits 1-10 by themselves and it is kept next to the game as `transmog_old.ini` (deprecated, not read)
 >   (branch `transmog_outfit`).
 > - **Modified ROMs (ROM hacks)**: the changes of [sackchief/dqix-enhanced#55](https://github.com/sackchief/dqix-enhanced/pull/55):
 >   hacks that add code blocks of their own, European hacks, up to 0.5% of changed calls allowed (listed in
