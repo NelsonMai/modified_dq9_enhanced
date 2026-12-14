@@ -205,6 +205,7 @@ const MenuItem g_menu_items[] = {
         SEP,
         IT(MI_BATTLELOG, "&Battle log: the current battle's lines in a panel", NULL),
         IT(MI_BLOGFILE, "Open the &last battle's file (mods/battle_log/battle_log.ini: keep_file = 1)", NULL),
+        IT(MI_SEEDINFO, "Seed &values: pots' next roll, the treasure map's seed, the chest timer", NULL),
         SEP,
         IT(MI_MODS_HELP, "&What is this?", NULL),
     END,
