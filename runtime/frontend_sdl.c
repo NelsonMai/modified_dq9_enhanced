@@ -986,7 +986,7 @@ static void settings_save(void) {
     fprintf(f, "enemy_info = %d\n", g_enemy_info);
     fprintf(f, "# Mods: battle log (the current battle's lines in a panel; more in mods/battle_log/battle_log.ini): 0 or 1\n");
     fprintf(f, "battle_log = %d\n", g_battle_log);
-    fprintf(f, "# Mods: the seeds of pots, barrels and treasure map chests in a small panel (outside battles): 0 or 1\n");
+    fprintf(f, "# Mods: the seeds of pots, barrels, treasure map chests, battles and alchemy in a small panel (outside battles): 0 or 1\n");
     fprintf(f, "seed_info = %d\n", g_seed_info);
     fprintf(f, "# Presets: free camera (L/R turn the camera everywhere, all the way round; off while playing together): 0 or 1\n");
     fprintf(f, "free_camera = %d\n", g_free_cam);
@@ -4858,7 +4858,7 @@ static void do_action(int id) {
         break;
     case MI_SEEDINFO:
         g_seed_info = !g_seed_info; seed_info_set(g_seed_info);
-        notice(g_seed_info ? "Seeds on: pots & barrels' next roll, the treasure map's seed and the chest timer (top right, outside battles)" : "Seeds off");
+        notice(g_seed_info ? "Seeds on: pots' next roll, the treasure map's seed, the chest timer, seed B and the next alchemy roll (top right, outside battles)" : "Seeds off");
         break;
     case MI_BLOGFILE: {
         const char* p = battle_log_file();                       /* the newest battle's file (none yet: battle_log.ini) */
