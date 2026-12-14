@@ -75,7 +75,10 @@ forward, P = pause, F5 = Classic / Enhanced, F4 = 3D resolution in Enhanced,
 F6 = DS Lite screen, F7 = DS Lite console, F8 = actual size, F2 = screens side by side,
 F3 = window size, F11 or Alt+Enter = fullscreen (move the mouse to the top
 edge for the menu bar), F12 = screenshot, F10 = bug report, Esc = leave
-fullscreen, or quit.
+fullscreen, or quit. On Windows, fullscreen is a borderless window one row taller
+than the monitor, so the graphics driver doesn't take it over as exclusive
+fullscreen (alt-tab stays quick, HDR stays on, no tearing: #81);
+`fullscreen_exclusive = 1` in settings.ini brings back the old way.
 
 **Classic and Enhanced.** The game starts in **Classic** mode: the two
 screens exactly as a DS draws them (256x192 each, 6-bit colour, the DS's
@@ -200,7 +203,7 @@ On Linux, joining or hosting with a code (the relay, https) uses OpenSSL: instal
 its development files to build (`libssl-dev`; `build.mk` finds it with
 `pkg-config`, and `TLS=0` builds without it, leaving the relay reachable only
 over plain http). The relay's certificate and name are checked against the
-system's certificates. `tests/relay_tls/run.sh` tests it headless against a
+system's certificates. `tests/relay_tls/test.sh` tests it headless against a
 local TLS server.
 
 **Settings.** The game remembers every menu choice in `settings.ini` next to `dqix.exe` (delete it to go

@@ -35,6 +35,7 @@
 #include "relay.h"
 #include "chat.h"
 #include "saveslots.h"
+#include "snapshot.h"
 #include "mod_ui.h"
 #include "research.h"
 #include "frontend.h"
@@ -43,8 +44,8 @@
 #include "music.h"
 #include "transmog.h"
 #include "enemy_info.h"
-#include "free_camera.h"
 #include "battle_log.h"
+#include "free_camera.h"
 #include "cheats.h"
 #define DISCORD_INVITE "https://discord.gg/CczgRv36NK"                   /* the players' Discord server (Help > Join the Discord) */
 #include "text_hd.h"
@@ -57,6 +58,7 @@
 #include "controls.h"
 #ifdef _WIN32
 #include <windows.h>
+#include <shellapi.h>                                          /* ShellExecuteA */
 #else
 #include <unistd.h>
 #include <pthread.h>
@@ -72,6 +74,7 @@ static SDL_Texture* g_tex;
 static SDL_AudioDeviceID g_audio;
 static SDL_GameController* g_pad;
 static int g_side_by_side, g_corner, g_scale = 2, g_fullscreen;   /* g_corner: the top screen small, beside the bottom one */
+static int g_fs_exclusive;                                     /* settings.ini fullscreen_exclusive: the old fullscreen (Windows; #81) */
 static int g_wide;                                                /* widescreen: the 3D screen wider than the DS's, the other small in its corner */
 static float g_wide_mix = 1.0f;                                   /* widescreen: 1 = the field wide, 0 = beside the small screen (2D under its corner) */
 static int g_small_blank;                                         /* widescreen: the small screen shows nothing (all black): not drawn */
@@ -85,9 +88,34 @@ static int g_discord = 1;                                         /* Modern > Sh
 static int g_tex_pack = 1, g_tex_up = 0, g_tex_dump = 0;           /* Mods (gl_render.c) */
 static int g_mus_pack = 1, g_mus_names = 0, g_mus_vol = 70;      /* Mods: music packs (music.c) */
 static int g_transmog = 1;                                        /* Mods: transmog (transmog.c, mods/transmog: the outfits, wearing.ini) */
-static int g_enemy_info = 1;                                      /* Mods: enemy info in battles (enemy_info.c, mods/enemy_info/enemy_info.ini) */
 static int g_free_cam;                                            /* Presets: free camera (free_camera.c) */
 static int g_no_zoom;                                             /* Presets: the camera at its usual distance everywhere (free_camera.c) */
+/* Transmog's files are in a folder of their own, mods/transmog/ next to the game. transmog_folder()
+ * makes it and moves transmog_items.txt of earlier versions, next to the game, into it (one that is
+ * already there stays). An old transmog.ini stays where it is: transmog.c makes it outfits and renames
+ * it transmog_old.ini there. */
+#define TM_DIR "mods/transmog"
+static void transmog_readme_write(void);
+static void outfits_check(void);
+static const char* tm_name_for(int id);
+static void transmog_converted_message(void);
+static void transmog_folder(void) {
+#ifdef _WIN32
+    _mkdir("mods"); _mkdir(TM_DIR);
+#else
+    mkdir("mods", 0755); mkdir(TM_DIR, 0755);
+#endif
+    static const char* const FILES[] = { "transmog_items.txt" };
+    for (size_t i = 0; i < sizeof FILES / sizeof FILES[0]; i++) {
+        char to[64]; snprintf(to, sizeof to, TM_DIR "/%s", FILES[i]);
+        FILE* f = fopen(FILES[i], "r");
+        if (!f) continue;
+        fclose(f);
+        if ((f = fopen(to, "r"))) { fclose(f); continue; }
+        rename(FILES[i], to);
+    }
+}
+static int g_enemy_info = 1;                                      /* Mods: enemy info in battles (enemy_info.c, mods/enemy_info/enemy_info.ini) */
 static int g_battle_log = 0;                                      /* Mods: battle log (battle_log.c, mods/battle_log/battle_log.ini) */
 
 /* The mods' own files (enemy info, battle log) are in the mods folder next to the game, each mod in a
@@ -124,31 +152,6 @@ static void mods_folder(void) {
             if ((f = fopen(to, "r"))) { fclose(f); continue; }  /* (already there: the newer one kept) */
             rename(from, to);
         }
-}
-/* Transmog's files are in a folder of their own, mods/transmog/ next to the game. transmog_folder()
- * makes it and moves transmog_items.txt of earlier versions, next to the game, into it (one that is
- * already there stays). An old transmog.ini stays where it is: transmog.c makes it outfits and renames
- * it transmog_old.ini there. */
-#define TM_DIR "mods/transmog"
-static void transmog_readme_write(void);
-static void outfits_check(void);
-static const char* tm_name_for(int id);
-static void transmog_converted_message(void);
-static void transmog_folder(void) {
-#ifdef _WIN32
-    _mkdir("mods"); _mkdir(TM_DIR);
-#else
-    mkdir("mods", 0755); mkdir(TM_DIR, 0755);
-#endif
-    static const char* const FILES[] = { "transmog_items.txt" };
-    for (size_t i = 0; i < sizeof FILES / sizeof FILES[0]; i++) {
-        char to[64]; snprintf(to, sizeof to, TM_DIR "/%s", FILES[i]);
-        FILE* f = fopen(FILES[i], "r");
-        if (!f) continue;
-        fclose(f);
-        if ((f = fopen(to, "r"))) { fclose(f); continue; }
-        rename(FILES[i], to);
-    }
 }
 static int g_hd_text = 0;                                            /* Enhanced: the game's letters redrawn at full resolution (text_hd.h) */
 static int g_res_auto = 0;                                        /* 3D resolution: as sharp as the screen shows it (else g_scale3d; a new install: 4x, v34.2) */
@@ -446,6 +449,35 @@ static int wide_side_target(void) {
     return side < 0 ? 0 : side > 128 ? 128 : side;
 }
 
+/* Fullscreen (F11). On Windows, a window exactly the monitor's size that draws with OpenGL is taken
+ * over by the graphics driver as exclusive fullscreen: alt-tab is slow, the screen flickers, and HDR
+ * is switched off (#81). So it is a borderless window one row taller than the monitor instead (the
+ * row is off the screen), which Windows and the driver leave alone. fullscreen_exclusive = 1 in
+ * settings.ini: the old way. Elsewhere SDL's own (a borderless window of the desktop's size). */
+static void window_fullscreen(SDL_Window* w, int on) {
+    if (!w) return;
+#ifdef _WIN32
+    if (!g_fs_exclusive) {
+        if (on) {
+            int d = SDL_GetWindowDisplayIndex(w); SDL_Rect r;
+            if (d < 0 || SDL_GetDisplayBounds(d, &r) != 0) { SDL_SetWindowFullscreen(w, SDL_WINDOW_FULLSCREEN_DESKTOP); return; }
+            SDL_SetWindowFullscreen(w, 0);
+            SDL_SetWindowResizable(w, SDL_FALSE);
+            SDL_SetWindowBordered(w, SDL_FALSE);
+            SDL_SetWindowPosition(w, r.x, r.y);
+            SDL_SetWindowSize(w, r.w, r.h + 1);
+            SDL_RaiseWindow(w);
+        } else {
+            SDL_SetWindowFullscreen(w, 0);
+            SDL_SetWindowBordered(w, SDL_TRUE);
+            SDL_SetWindowResizable(w, SDL_TRUE);
+        }
+        return;
+    }
+#endif
+    SDL_SetWindowFullscreen(w, on ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0);
+}
+
 /* second: the layout of the second window (two windows) */
 static void canvas_layout_for(GlPresent* v, int ww, int wh, int second) {
     memset(v, 0, sizeof *v);
@@ -710,6 +742,13 @@ static char g_wfc_server[64] = "builtin";       /* a key above or a DNS address 
 static char g_player_name[32] = "";              /* sessions: what friends see */
 static int g_session_port = SESSION_PORT;
 static int g_update_auto = 1;                    /* look for a new stable version at start */
+static int g_battle_overlay = 0;                 /* Cheats > Battle overlay: life bars, status icons and the Effects button on the 3D picture in a battle (mod_hud.c) */
+int mod_overlay_on(void) { return g_battle_overlay; }
+/* the game's language as the columns of game/cheats/monsters-lang.tsv: 0 en, 1 de, 2 fr, 3 es, 4 it (g_fw_language: 1 en, 2 fr, 3 de, 4 it, 5 es) */
+int mod_hud_game_language(void) { static const int col[6] = { 0, 0, 2, 1, 4, 3 }; return col[g_fw_language >= 1 && g_fw_language <= 5 ? g_fw_language : 1]; }
+static int g_snap_slot = 1;                      /* snapshots: the quick slot (Ctrl+F5 takes, Ctrl+F7 loads), 1..8 */
+static int g_snap_auto;                          /* snapshots: an automatic one every 5 minutes of play */
+static int sn_blocked(void);
 /* ---------------------------------------------------------------- the daily player count
  * (Help > Count me...; README "The player count"): once a day the relay counts this game.
  * Sent: the version, the system, the game's region, and the day and number the relay gave
@@ -815,6 +854,7 @@ static void settings_load(void) {
         }
         if (!strcmp(key, "settings_version")) { from_v351 = 1; snprintf(from_ver, sizeof from_ver, "%s", val); continue; }
         if (!strcmp(key, "update_check")) { g_update_auto = atoi(val) != 0; continue; }
+        if (!strcmp(key, "battle_overlay")) { g_battle_overlay = atoi(val) != 0; continue; }
         if (!strcmp(key, "player_count")) { g_count_me = atoi(val) != 0; continue; }
         if (!strcmp(key, "research_mode")) { g_research = atoi(val) != 0; continue; }
         if (!strcmp(key, "research_asked")) { g_research_asked = atoi(val) != 0; continue; }
@@ -850,13 +890,15 @@ static void settings_load(void) {
         else if (!strcmp(key, "music_packs")) g_mus_pack = atoi(val) != 0;
         else if (!strcmp(key, "transmog")) g_transmog = atoi(val) != 0;
         else if (!strcmp(key, "enemy_info")) g_enemy_info = atoi(val) != 0;
+        else if (!strcmp(key, "battle_log")) g_battle_log = atoi(val) != 0;
         else if (!strcmp(key, "free_camera")) g_free_cam = atoi(val) != 0;
         else if (!strcmp(key, "free_camera_both_sides")) g_free_camera_both_sides = atoi(val) != 0;
         else if (!strcmp(key, "camera_no_zoom")) g_no_zoom = atoi(val) != 0;
-        else if (!strcmp(key, "battle_log")) g_battle_log = atoi(val) != 0;
         else if (!strcmp(key, "music_song_names")) g_mus_names = atoi(val) != 0;
         else if (!strcmp(key, "music_pack_volume")) { int v = atoi(val); if (v >= 0 && v <= 200) g_mus_vol = v; }
         else if (!strcmp(key, "discord")) g_discord = atoi(val) != 0;
+        else if (!strcmp(key, "snapshot_slot")) { int v = atoi(val); if (v >= 1 && v <= 8) g_snap_slot = v; }
+        else if (!strcmp(key, "snapshot_auto")) g_snap_auto = atoi(val) != 0;
         else if (!strcmp(key, "discord_app_id")) discord_set_app_id(val);
         else if (!strcmp(key, "upscale_textures")) g_tex_up = atoi(val) != 0;
         else if (!strcmp(key, "hd_text_shadows")) g_tx_shadows = atoi(val) != 0;
@@ -865,6 +907,7 @@ static void settings_load(void) {
         else if (!strcmp(key, "second_window_fullscreen")) g_win2_full = atoi(val) != 0;
         else if (!strcmp(key, "walk_any_direction")) g_analog_walk = atoi(val) != 0;   /* (the older analog_walk, off by default then, is ignored) */
         else if (!strcmp(key, "fullscreen")) g_fullscreen = atoi(val) != 0;
+        else if (!strcmp(key, "fullscreen_exclusive")) g_fs_exclusive = atoi(val) != 0;
         else if (!strcmp(key, "dslite_filter")) g_opt.lcd = atoi(val) != 0;
         else if (!strcmp(key, "lcd_colors")) g_opt.lcd_color = atoi(val) != 0;
         else if (!strcmp(key, "pixel_grid")) g_opt.grid = atoi(val) != 0;
@@ -938,14 +981,14 @@ static void settings_save(void) {
     fprintf(f, "transmog = %d\n", g_transmog);
     fprintf(f, "# Mods: enemy info in battles (HP, weaknesses, resistances; more in mods/enemy_info/enemy_info.ini): 0 or 1\n");
     fprintf(f, "enemy_info = %d\n", g_enemy_info);
+    fprintf(f, "# Mods: battle log (the current battle's lines in a panel; more in mods/battle_log/battle_log.ini): 0 or 1\n");
+    fprintf(f, "battle_log = %d\n", g_battle_log);
     fprintf(f, "# Presets: free camera (L/R turn the camera everywhere, all the way round; off while playing together): 0 or 1\n");
     fprintf(f, "free_camera = %d\n", g_free_cam);
     fprintf(f, "# Presets: with the free camera, also draw the back of one-sided walls, bushes and trees (0: as the DS, to compare): 0 or 1\n");
     fprintf(f, "free_camera_both_sides = %d\n", g_free_camera_both_sides);
     fprintf(f, "# Presets: the camera at its usual distance everywhere (no zoom-outs in special places; off while playing together): 0 or 1\n");
     fprintf(f, "camera_no_zoom = %d\n", g_no_zoom);
-    fprintf(f, "# Mods: battle log (the current battle's lines in a panel; more in mods/battle_log/battle_log.ini): 0 or 1\n");
-    fprintf(f, "battle_log = %d\n", g_battle_log);
     fprintf(f, "# Mods: a notice with each song's name as it starts (to find which file replaces it): 0 or 1\n");
     fprintf(f, "music_song_names = %d\n", g_mus_names);
     fprintf(f, "# Mods: how loud the recordings are against the game's sounds, in %% (0 to 200)\n");
@@ -981,10 +1024,14 @@ static void settings_save(void) {
     fprintf(f, "# two windows: where the second one goes (x,y,width,height) and whether it is fullscreen\n");
     fprintf(f, "second_window = %d,%d,%d,%d\n", g_win2_rect[0], g_win2_rect[1], g_win2_rect[2], g_win2_rect[3]);
     fprintf(f, "second_window_fullscreen = %d\n", g_win2_full);
+    fprintf(f, "# snapshots (Game > Snapshots): the quick slot 1 to 8 (Ctrl+F5 takes, Ctrl+F7 loads), and an automatic one every 5 minutes of play (0 or 1)\n");
+    fprintf(f, "snapshot_slot = %d\nsnapshot_auto = %d\n", g_snap_slot, g_snap_auto);
     fprintf(f, "# Modern: the left stick walks in any direction, like the stylus (0 or 1)\n");
     fprintf(f, "walk_any_direction = %d\n", g_analog_walk);
     fprintf(f, "# 0 or 1 (F11)\n");
     fprintf(f, "fullscreen = %d\n", g_fullscreen);
+    fprintf(f, "# Windows: 1 for the old fullscreen the graphics driver takes over (0: a borderless window, quick to alt-tab, keeps HDR)\n");
+    fprintf(f, "fullscreen_exclusive = %d\n", g_fs_exclusive);
     fprintf(f, "# DS Lite screen filter (F6) and its parts: 0 or 1; backlight: low, medium, high, max\n");
     fprintf(f, "dslite_filter = %d\n", g_opt.lcd);
     fprintf(f, "lcd_colors = %d\n", g_opt.lcd_color);
@@ -1015,6 +1062,8 @@ static void settings_save(void) {
     fprintf(f, "player_name = %s\n", g_player_name);
     fprintf(f, "# updates: look for a new stable version when the game starts (Help menu); a version not to offer again\n");
     fprintf(f, "update_check = %d\n", g_update_auto);
+    fprintf(f, "# Cheats menu: the battle overlay (life bars under the enemies, their status icons, an Effects button): 0 or 1\n");
+    fprintf(f, "battle_overlay = %d\n", g_battle_overlay);
     fprintf(f, "# the daily player count (anonymous: the version, the system, the game's region; README, The player count): 0 = off\n");
     fprintf(f, "player_count = %d\n", g_count_me);
     fprintf(f, "player_count_day = %s\nplayer_count_number = %s\n", g_count_day, g_count_id);
@@ -1222,7 +1271,7 @@ static void second_window_sync(void) {
     second_window_title();
     if (SDL_GL_MakeCurrent(g_win2, g_glctx) == 0) SDL_GL_SetSwapInterval(0);
     SDL_GL_MakeCurrent(g_win, g_glctx);
-    if (g_win2_full) { menu_show_second(0); SDL_SetWindowFullscreen(g_win2, SDL_WINDOW_FULLSCREEN_DESKTOP); }
+    if (g_win2_full) { menu_show_second(0); window_fullscreen(g_win2, 1); }
     SDL_RaiseWindow(g_win);                                      /* the keyboard stays with the game's window */
 }
 static void second_window_fullscreen(void) {
@@ -1230,7 +1279,7 @@ static void second_window_fullscreen(void) {
     if (!g_win2_full) second_window_keep_rect();
     g_win2_full = !g_win2_full;
     menu_show_second(!g_win2_full);
-    SDL_SetWindowFullscreen(g_win2, g_win2_full ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0);
+    window_fullscreen(g_win2, g_win2_full);
 }
 
 static void lobby_hook(void);
@@ -1312,7 +1361,7 @@ void frontend_init(int argc, char** argv) {
         update_actual();
         menu_sync();
         layout_window();
-        if (g_fullscreen) { menu_show(0); SDL_SetWindowFullscreen(g_win, SDL_WINDOW_FULLSCREEN_DESKTOP); }
+        if (g_fullscreen) { menu_show(0); window_fullscreen(g_win, 1); }
         second_window_sync();
         atexit(settings_save);
         atexit(enemy_info_save);                                   /* what was tried on each monster (enemy_info_learned.txt) */
@@ -2276,7 +2325,11 @@ static void hud_update(int a_on_top) {
             }
         }
         int h = y - y0, mid = (y0 + (solo_whole ? y0 + g_hud_solo_h : y)) / 2, framed = 0;
-        for (int x = 0; x < 16; x++) if ((px[mid * 256 + x] & 0xFFFFFF) == c_frame) framed = 1;
+        /* (a member who can coup de grace has an icon over the frame's left end on the middle row: look on a few rows) */
+        for (int k = 0; k < 3 && !framed; k++) {
+            int ry = k == 0 ? mid : k == 1 ? (y0 + mid) / 2 : (mid + y) / 2;
+            for (int x = 0; x < 16; x++) if ((px[ry * 256 + x] & 0xFFFFFF) == c_frame) framed = 1;
+        }
         if (!framed) continue;                                    /* the wood around the panels (above them in the attacks, below a party of 3) */
         if (solo_whole) { crossed = 1; tall = 1; g_hud_band[n][0] = y0; g_hud_band[n][1] = y; n++; break; }   /* (one piece, as with a submenu) */
         if (n == 8 || h < 30 || h > 80 || (h >= 50 && tall++)) return;
@@ -2286,8 +2339,8 @@ static void hud_update(int a_on_top) {
 }
 
 /* 3D resolution Auto: render at 1.5 times the size the 3D is shown at (at
- * least 2x, at most what the GPU holds), so it is never stretched and the
- * extra detail smooths the edges. Changes after the size has stayed the same
+ * least 2x, at most what the GPU holds; the extra 1.5 only up to 6x), so it is
+ * never stretched and the extra detail smooths the edges. Changes after the size has stayed the same
  * for half a second (resizing a window doesn't rebuild it every frame). */
 static void auto_scale(void) {
     if (!g_res_auto || g_classic || getenv("DQIX_SCALE3D")) return;
@@ -2305,7 +2358,9 @@ static void auto_scale(void) {
         }
     }
     int want = (int)ceilf(need * 1.5f - 0.05f), top = gl_render_max_scale();
-    if (want < 2) want = 2;
+    int sharp = (int)ceilf(need - 0.05f);                        /* (the size it's shown at: never less) */
+    if (want > 6 && want > sharp) want = sharp > 6 ? sharp : 6;  /* the extra 1.5 only up to 6x: fullscreen at 1080p asked 9x, */
+    if (want < 2) want = 2;                                       /* 2.25 times the pixels, too slow for a handheld's GPU (#84) */
     if (want > top) want = top;
     static int pending, frames;
     if (want == gl_render_scale()) { pending = 0; frames = 0; return; }
@@ -2412,6 +2467,26 @@ static void present_gl(void) {
         const uint8_t* m = ingame_menu_draw(w, h, 0);
         if (m) gl_set_overlay(m, w, h);
         v.overlay = 1;
+        { void mod_hud_invalidate(void); mod_hud_invalidate(); }    /* (the layer is the menu's now: the overlay sends its own again afterwards) */
+    }
+    else {                                                        /* a short message (a snapshot taken), or else the battle overlay */
+        int tvis; const uint8_t* t = ingame_toast_draw(w, h, &tvis);
+        if (tvis) {
+            if (t) gl_set_overlay(t, w, h);
+            v.overlay = 1;
+            { void mod_hud_invalidate(void); mod_hud_invalidate(); }  /* (the layer is the message's now) */
+        } else {                                                  /* the battle overlay (mod_hud.c): life bars, status icons, the Effects button */
+        const uint8_t* mod_hud_draw(int ww, int wh, const float* lay, int mx, int my, int down, int* shown);
+        int hmx = -1, hmy = -1, hww = 0, hwh = 0, hdown = 0, hside = 0, hshown = 0;
+        uint32_t hb = SDL_GetMouseState(&hmx, &hmy); SDL_GetWindowSize(g_win, &hww, &hwh);
+        if (SDL_GetMouseFocus() == g_win && hww > 0 && hwh > 0) { hmx = hmx * w / hww; hmy = hmy * h / hwh; hdown = (hb & SDL_BUTTON_LMASK) != 0; } else hmx = hmy = -1;
+        int hwhich = g_gl ? gl_wide_shown(&hside) : -1;
+        if (hwhich < 0) { uint16_t hpw; memcpy(&hpw, &g_io[0x304], 2); hwhich = (hpw >> 15) ? 0 : 1; hside = 0; }   /* (not composed wide: the screen with the 3D) */
+        float hlay[10] = { v.ox, v.oy, v.sc, v.top[0], v.top[1], v.top[2], v.top[3], v.topx[0], v.topx[1], hwhich == 0 ? (float)hside : -1.0f };
+        const uint8_t* hm = mod_hud_draw(w, h, hlay, hmx, hmy, hdown, &hshown);
+        if (hm) gl_set_overlay(hm, w, h);
+        if (hshown) v.overlay = 1;
+        }
     }
     {   /* Mods: the enemy info panel during battles */
         {   /* the panel stays right of a screen on the left of the window that isn't the whole width (the small
@@ -2530,6 +2605,7 @@ static void menu_sync(void) {
     int wide = g_wide && g_gl && !g_side_by_side;
     menu_check(MI_PAUSE, g_paused);
     menu_check(MI_UPDATE_AUTO, g_update_auto);
+    menu_check(MI_AR_OVERLAY, g_battle_overlay);
     menu_check(MI_COUNT_ME, g_count_me);
     menu_check(MI_RESEARCH, g_research);
     menu_check(MI_TURBO, g_turbo);
@@ -2556,10 +2632,10 @@ static void menu_sync(void) {
     menu_check(MI_MUSPACK, g_mus_pack); menu_check(MI_MUSNAMES, g_mus_names);
     menu_check(MI_TRANSMOG, g_transmog);
     menu_check(MI_ENEMYINFO, g_enemy_info);
-    menu_check(MI_FREECAM, g_free_cam);
-    menu_check(MI_NOZOOM, g_no_zoom);
     menu_check(MI_BATTLELOG, g_battle_log);
     menu_check(MI_EIREVEAL, enemy_info_reveal_all());
+    menu_check(MI_FREECAM, g_free_cam);
+    menu_check(MI_NOZOOM, g_no_zoom);
     for (int i = MI_CH_FIRST; i <= MI_CH_LAST; i++) { menu_check(i, cheats_checked(i)); menu_enable(i, cheats_available() || i == MI_CH_HELP); }
     menu_check(MI_SOFT_SHADOWS, g_gl_soft_alpha != 0); menu_enable(MI_SOFT_SHADOWS, g_gl && !g_classic);
     menu_check(MI_SMOOTH_SHADE, g_gl_soft_shade != 0); menu_enable(MI_SMOOTH_SHADE, g_gl && !g_classic);
@@ -2582,6 +2658,9 @@ static void menu_sync(void) {
     for (int i = 0; i < 3; i++) { menu_check(MI_SSIZE0 + i, g_small_size == i); menu_enable(MI_SSIZE0 + i, g_gl && !g_wide_dyn); }
     menu_check(MI_MUTE, g_mute);
     menu_enable(MI_RESET, !session_requested());
+    {   int ok = !sn_blocked();                                   /* Snapshots: not while playing with others (loading one would put the players out of step) */
+        menu_enable(MI_SNAP_SAVE, ok); menu_enable(MI_SNAP_LOAD, ok); menu_enable(MI_SNAPS, ok && g_gl); menu_enable(MI_SNAP_UNDO, ok);
+        menu_enable(MI_SNAP_AUTO, ok); menu_check(MI_SNAP_AUTO, g_snap_auto && ok); }
     menu_check(MI_TWO, g_two && !g_side_by_side && g_gl); menu_enable(MI_TWO, g_gl);
     menu_check(MI_SWAP, g_swap && !wide); menu_enable(MI_SWAP, !wide);
     for (int i = 0; i < 4; i++) { menu_check(MI_OPACITY1 + i, g_small_opacity == 100 - 25 * i); menu_enable(MI_OPACITY1 + i, g_gl); }
@@ -2612,6 +2691,7 @@ static const char* CONTROLS_TEXT =
     "Widescreen's small screen: K corner (right stick click)   I size   O opacity (left stick click)\n"
     "Tab fast forward (on/off)   P pause   Ctrl+R reset (controller: hold Start+Select+L+R)   - / = volume\n"
     "F5 Classic / Enhanced   F4 3D resolution   F6 DS Lite screen   F7 DS Lite console   F8 actual size   F3 window size\n"
+    "Ctrl+F5 take a snapshot   Ctrl+F7 load it   Ctrl+Shift+F5 all snapshots (Game > Snapshots)\n"
     "F11 or Alt+Enter fullscreen (mouse at the top: menu bar)   F12 screenshot   F10 bug report   ` in-game menu   Esc leave fullscreen (in a window: the in-game menu)\n"
     "In fullscreen, double-click outside the touch screen to go back to the window.";
 
@@ -2684,9 +2764,11 @@ static void shot_for_tests(const char* stem) {
     uint8_t* rgb = gl_read_window(w, h); char path[40]; snprintf(path, sizeof path, "%s%02d.ppm", stem, k++);
     FILE* f = fopen(path, "wb"); if (f) { fprintf(f, "P6\n%d %d\n255\n", w, h); fwrite(rgb, 1, (size_t)w * h * 3, f); fclose(f); } free(rgb);
 }
+static const uint32_t* (*g_list_picture)(int row, int* w, int* h);   /* set by the caller: a picture beside the list */
 static int list_run(const char* title, const char* const* items, const char* const* rights, int n, int sel, const char* foot) {
     if (!g_gl || !g_win || g_hidden) return -3;
     ingame_list_begin(title, items, rights, n, sel, foot);
+    if (g_list_picture) ingame_list_picture(g_list_picture);
     if (getenv("DQIX_MENU_TEST")) { int a = 0; shot_for_tests("list"); ingame_menu_key(SDL_SCANCODE_ESCAPE, &a); return -1; }   /* tests: seen, then back */
     int r;
     while ((r = ingame_list_result()) == -2) {
@@ -3134,10 +3216,7 @@ static void file_url(char* out, size_t n, const char* path) {
 static void open_folder(const char* path) {
 #ifdef _WIN32
     char full[MAX_PATH]; if (!GetFullPathNameA(path, sizeof full, full, NULL)) return;
-    char cmd[MAX_PATH + 40]; snprintf(cmd, sizeof cmd, "explorer.exe \"%s\"", full);
-    STARTUPINFOA si; memset(&si, 0, sizeof si); si.cb = sizeof si;
-    PROCESS_INFORMATION pi;
-    if (CreateProcessA(NULL, cmd, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi)) { CloseHandle(pi.hThread); CloseHandle(pi.hProcess); }
+    ShellExecuteA(NULL, "open", full, NULL, NULL, SW_SHOWNORMAL);   /* (not explorer.exe started by hand: see update.c) */
 #else
     char url[2200]; file_url(url, sizeof url, path); SDL_OpenURL(url);
 #endif
@@ -3146,10 +3225,8 @@ static void show_in_folder(const char* path) {
 #ifdef _WIN32
     char full[MAX_PATH]; if (!GetFullPathNameA(path, sizeof full, full, NULL)) return;
     for (char* p = full; *p; p++) if (*p == '/') *p = '\\';
-    char cmd[MAX_PATH + 40]; snprintf(cmd, sizeof cmd, "explorer.exe /select,\"%s\"", full);
-    STARTUPINFOA si; memset(&si, 0, sizeof si); si.cb = sizeof si;
-    PROCESS_INFORMATION pi;
-    if (CreateProcessA(NULL, cmd, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi)) { CloseHandle(pi.hThread); CloseHandle(pi.hProcess); }
+    extern void menu_win32_show_file(const char* full);
+    menu_win32_show_file(full);                                    /* the folder, with the file selected */
 #else
     char dir[600]; snprintf(dir, sizeof dir, "%s", path);
     char* s = strrchr(dir, '/'); if (s) *s = 0; else snprintf(dir, sizeof dir, ".");
@@ -3301,8 +3378,9 @@ static const char RESEARCH_TEXT[] =
     "You can help just by playing. With research mode on, each time you close the game it sends us a recording of your "
     "session, so we can replay it and see how the game's code behaves. Every place you visit and everything you do helps us "
     "map more of the game, especially rare events, the post-game and anything off the beaten path.\n\n"
-    "What's sent: your button presses, and the save you started from (with your characters' names removed). Nothing else "
-    "from your PC. It's anonymous, so sessions can't be traced back to you.\n\n"
+    "What's sent: your button presses, the save you started from and ended with (with your characters' names removed), the game's "
+    "settings, which parts of the game's code ran, and which map you were on and when you were in a battle (the same as "
+    "replaying your session would show). Nothing else from your PC. It's anonymous, so sessions can't be traced back to you.\n\n"
     "You can turn research mode on or off at any time in Help > Research mode.";
 
 static int research_can_run(void) {                  /* a normal play: not a replay, a test or another player's console */
@@ -3527,6 +3605,177 @@ static int write_save_file(const char* path, const uint8_t* buf, uint32_t size) 
     int ok = fwrite(buf, 1, size, f) == size;
     return fclose(f) == 0 && ok;
 }
+/* ---------------------------------------------------------------- Snapshots (snapshot.h)
+ * <game folder>/snapshots/<save name>/slot1..8, auto1..3 and undo.dqxs: each save slot has its own, so a snapshot always goes with
+ * the adventure it was made in. Taken and loaded by the emulation at the next moment both CPUs wait (a few frames); this side asks,
+ * and says what came of it. The game's save file is never touched. */
+enum { SN_SLOTS = 8, SN_AUTOS = 3, SN_UNDO = SN_SLOTS + SN_AUTOS, SN_N };
+static SnapInfo* g_sn_info;                                   /* each one's header and preview (sn_scan) */
+static unsigned char g_sn_have[SN_N];
+static int g_sn_scanned;
+static int g_sn_quiet;                                        /* the take that was asked for is an automatic one: no message */
+static uint64_t g_sn_auto_at;                                 /* the frame the next automatic snapshot is due at */
+
+static int sn_blocked(void) { return session_requested() || session_running() || g_hidden; }
+static void sn_say(const char* title, const char* fmt, ...) {
+    char t[300]; va_list ap; va_start(ap, fmt); vsnprintf(t, sizeof t, fmt, ap); va_end(ap);
+    notice("%s: %s", title, t);
+    if (g_win && g_gl) ingame_toast(title, t, 3000);
+}
+static void sn_stem(char* out, size_t n) {                    /* "dqix" for dqix.sav, "dqix-slot2" for the second adventure */
+    const char* p = slots_boot_path(); const char* a = strrchr(p, '/'); const char* b = strrchr(p, '\\');
+    if (b > a) a = b;
+    snprintf(out, n, "%s", a ? a + 1 : p);
+    char* d = strrchr(out, '.'); if (d) *d = 0;
+    if (!out[0]) snprintf(out, n, "dqix");
+}
+static void sn_path(int e, char* out, size_t n) {
+    char stem[200]; sn_stem(stem, sizeof stem);
+    if (e == SN_UNDO) snprintf(out, n, "snapshots/%s/undo.dqxs", stem);
+    else if (e >= SN_SLOTS) snprintf(out, n, "snapshots/%s/auto%d.dqxs", stem, e - SN_SLOTS + 1);
+    else snprintf(out, n, "snapshots/%s/slot%d.dqxs", stem, e + 1);
+}
+static void sn_mkdirs(void) {
+    char stem[200], d[400]; sn_stem(stem, sizeof stem); snprintf(d, sizeof d, "snapshots/%s", stem);
+#ifdef _WIN32
+    _mkdir("snapshots"); _mkdir(d);
+#else
+    mkdir("snapshots", 0755); mkdir(d, 0755);
+#endif
+}
+static const char* sn_name(int e) {
+    static char b[SN_N][40];
+    if (e == SN_UNDO) snprintf(b[e], sizeof b[e], "the undo snapshot");
+    else if (e >= SN_SLOTS) snprintf(b[e], sizeof b[e], "automatic snapshot %d", e - SN_SLOTS + 1);
+    else snprintf(b[e], sizeof b[e], "slot %d", e + 1);
+    return b[e];
+}
+static int sn_entry_of(const char* path) {                    /* the entry a file name is, or -1 */
+    const char* b = strrchr(path, '/'); const char* c = strrchr(path, '\\'); if (c > b) b = c; b = b ? b + 1 : path;
+    int n; if (sscanf(b, "slot%d.dqxs", &n) == 1 && n >= 1 && n <= SN_SLOTS) return n - 1;
+    if (sscanf(b, "auto%d.dqxs", &n) == 1 && n >= 1 && n <= SN_AUTOS) return SN_SLOTS + n - 1;
+    if (!strcmp(b, "undo.dqxs")) return SN_UNDO;
+    return -1;
+}
+static void sn_scan(void) {
+    if (g_sn_scanned) return;
+    if (!g_sn_info) g_sn_info = calloc(SN_N, sizeof *g_sn_info);
+    if (!g_sn_info) return;
+    for (int e = 0; e < SN_N; e++) { char p[1100]; sn_path(e, p, sizeof p); g_sn_have[e] = rt_snap_info(p, &g_sn_info[e]) == NULL; }
+    g_sn_scanned = 1;
+}
+static void sn_when(int e, char* out, size_t n) {
+    time_t t = (time_t)g_sn_info[e].when; struct tm* lt = localtime(&t);
+    if (lt) strftime(out, n, "%b %d, %H:%M", lt); else snprintf(out, n, "?");
+}
+static void sn_take(int e, int quiet) {
+    if (sn_blocked()) { sn_say("Snapshots", "not possible while playing with others"); return; }
+    char p[1100]; sn_mkdirs(); sn_path(e, p, sizeof p);
+    g_sn_quiet = quiet; snapshot_take(p);
+}
+static void sn_load(int e) {
+    if (sn_blocked()) { sn_say("Snapshots", "not possible while playing with others"); return; }
+    g_sn_scanned = 0; sn_scan();
+    if (!g_sn_info || !g_sn_have[e]) { sn_say("Snapshots", e == SN_UNDO ? "nothing to undo yet" : "%s is empty (Ctrl+F5 takes a snapshot)", sn_name(e)); return; }
+    char p[1100], u[1100]; sn_mkdirs(); sn_path(e, p, sizeof p); sn_path(SN_UNDO, u, sizeof u);
+    snapshot_load(p, e == SN_UNDO ? NULL : u);               /* (every load first keeps the game as it is: Undo goes back) */
+}
+/* once a frame: the answer to what was asked, the block while playing with others, and the automatic snapshots */
+static void sn_frame(void) {
+    snapshot_block(sn_blocked());
+    { static int was = -1; int b = sn_blocked(); if (b != was) { was = b; menu_sync(); } }   /* (the menu is made before a session is known: grey the items once it is) */
+    static unsigned seen; SnapResult r; unsigned seq = snapshot_result(&r);
+    if (seq != seen) {
+        seen = seq; g_sn_scanned = 0;
+        int e = sn_entry_of(r.path);
+        if (r.kind == 1 && r.ok) { if (!g_sn_quiet) sn_say("Snapshot taken", "the game as it is now is in %s", e >= 0 ? sn_name(e) : "a file"); g_sn_quiet = 0; }
+        else if (r.kind == 1) { g_sn_quiet = 0; sn_say("Snapshot not taken", "%s", r.msg); }
+        else if (r.kind == 2 && r.ok) {
+            sn_say("Snapshot loaded", "%s. %s", e >= 0 ? sn_name(e) : "a file", e == SN_UNDO ? "Back to before the last load." : "Game > Snapshots > Undo goes back.");
+            if (rom_is_eur()) settings_save();                /* (the snapshot's language is the game's now) */
+            g_sn_auto_at = g_frame + 5 * 60 * 60; menu_sync();
+        } else if (r.kind == 2 || r.kind == 0) {
+            if (g_win) { const char* ok[1] = { "OK" }; choose("Snapshot", r.msg, ok, 1, 0, 0); }
+            else LOG_WARN("snapshot: %s\n", r.msg);
+        }
+    }
+    if (g_snap_auto && g_win && !sn_blocked() && !snapshot_busy()) {
+        if (!g_sn_auto_at || g_sn_auto_at > g_frame + 5 * 60 * 60) g_sn_auto_at = g_frame + 5 * 60 * 60;
+        if (g_frame >= g_sn_auto_at) {
+            g_sn_auto_at = g_frame + 5 * 60 * 60;
+            g_sn_scanned = 0; sn_scan();
+            int pick = SN_SLOTS;                              /* an empty one, else the oldest of the three */
+            for (int i = SN_SLOTS; i < SN_SLOTS + SN_AUTOS; i++) {
+                if (!g_sn_have[i]) { pick = i; break; }
+                if (g_sn_have[pick] && g_sn_info[i].when < g_sn_info[pick].when) pick = i;
+            }
+            sn_take(pick, 1);
+        }
+    }
+}
+static const uint32_t* sn_picture(int row, int* w, int* h) {
+    if (!g_sn_info || row < 0 || row >= SN_N || !g_sn_have[row]) return NULL;
+    *w = SNAP_PREV_W; *h = SNAP_PREV_H; return g_sn_info[row].preview;
+}
+static void snapshots_window(void) {
+    if (sn_blocked()) { info_box(SDL_MESSAGEBOX_INFORMATION, "Snapshots", "Snapshots are not possible while playing with others (loading one would put the players out of step).", g_win); return; }
+    if (!g_gl || !g_win || g_hidden) { info_box(SDL_MESSAGEBOX_INFORMATION, "Snapshots", "The list of snapshots is inside the game window (Enhanced mode). Ctrl+F5 and Ctrl+F7 take and load the quick snapshot anywhere.", g_win); return; }
+    int sel = g_snap_slot - 1;
+    for (;;) {
+        g_sn_scanned = 0; sn_scan();
+        static char itxt[SN_N][120], rtxt[SN_N][40]; const char* items[SN_N]; const char* rights[SN_N];
+        for (int e = 0; e < SN_N; e++) {
+            char when[40] = ""; if (g_sn_have[e]) sn_when(e, when, sizeof when);
+            if (e == SN_UNDO) snprintf(itxt[e], sizeof itxt[e], "Undo:  %s", g_sn_have[e] ? when : "nothing yet (the game as it was before the last load)");
+            else if (e >= SN_SLOTS) snprintf(itxt[e], sizeof itxt[e], "Automatic %d:  %s", e - SN_SLOTS + 1, g_sn_have[e] ? when : "empty");
+            else snprintf(itxt[e], sizeof itxt[e], "Slot %d:  %s", e + 1, g_sn_have[e] ? when : "empty");
+            snprintf(rtxt[e], sizeof rtxt[e], "%s", e == g_snap_slot - 1 ? "quick slot" : "");
+            items[e] = itxt[e]; rights[e] = rtxt[e];
+        }
+        g_list_picture = sn_picture;
+        int r = list_run("Snapshots: the game as it was at a moment", items, rights, SN_N, sel, "A / Enter: choose     B / Esc: back");
+        g_list_picture = NULL;
+        if (r < 0) return;
+        sel = r;
+        enum { A_LOAD, A_TAKE, A_QUICK, A_DELETE, A_BACK };
+        const char* opt[5]; int act[5], k = 0;
+#define OPT(a, t) do { opt[k] = t; act[k] = a; k++; } while (0)
+        if (g_sn_have[r]) OPT(A_LOAD, "Load it (the game as it is now is kept: Undo)");
+        if (r < SN_SLOTS) { OPT(A_TAKE, g_sn_have[r] ? "Replace it with the game as it is now" : "Take a snapshot here"); if (r != g_snap_slot - 1) OPT(A_QUICK, "Make this the quick slot (Ctrl+F5 / Ctrl+F7)"); }
+        if (g_sn_have[r]) OPT(A_DELETE, "Delete it");
+        OPT(A_BACK, "Back");
+#undef OPT
+        char title[100]; snprintf(title, sizeof title, "%s", itxt[r]);
+        g_list_picture = sn_picture;
+        int c = list_run(title, opt, NULL, k, 0, "A / Enter: choose     B / Esc: back");
+        g_list_picture = NULL;
+        if (c < 0 || act[c] == A_BACK) continue;
+        char text[300], p[1100]; sn_path(r, p, sizeof p);
+        switch (act[c]) {
+        case A_LOAD: sn_load(r); return;
+        case A_TAKE:
+            if (g_sn_have[r]) { snprintf(text, sizeof text, "Replace the snapshot in %s (made %s) with the game as it is now?", sn_name(r), itxt[r] + strcspn(itxt[r], ":") + 3);
+                                if (!ask_yes("Snapshots", text, "Replace")) break; }
+            sn_take(r, 0); return;
+        case A_QUICK: g_snap_slot = r + 1; settings_save(); sn_say("Snapshots", "the quick slot is %s", sn_name(r)); break;
+        case A_DELETE:
+            snprintf(text, sizeof text, "Delete the snapshot in %s? (Your save file is not touched.)", sn_name(r));
+            if (ask_yes("Snapshots", text, "Delete")) { remove(p); g_sn_scanned = 0; }
+            break;
+        }
+    }
+}
+static const char* SNAP_HELP =
+    "A snapshot is the whole game as it is at one moment, kept in a file (like an emulator's save state). Take one at any time, then come back to exactly that moment later: "
+    "the picture, the music, the battle, everything.\n\n"
+    "Ctrl+F5 takes a snapshot into the quick slot, Ctrl+F7 loads it again. Game > Snapshots > All snapshots (Ctrl+Shift+F5) shows 8 slots with a picture of each, "
+    "3 automatic ones (one every 5 minutes of play, when the automatic snapshot is on) and Undo: every load first keeps the game as it was.\n\n"
+    "Your save file is never part of a snapshot: loading one never changes it, and saving at a save point works as usual afterwards. A snapshot goes with the adventure "
+    "(save slot) it was made in, and only loads in the same version of the game and the same game (USA / Europe): then it also loads on another computer (copy the "
+    "folder snapshots\\<save name> from the game's folder).\n\n"
+    "A snapshot is taken at the next moment the game is idle (a fraction of a second), and not while the game uses the wireless connection. "
+    "Not possible while playing with others (Wireless > Play with friends far away): there everyone's game must be the same.";
+
 static void slot_label(int n, char* out, size_t sz) {
     SlotInfo si; slot_info(n, &si);
     const char* nm = slot_name(n);
@@ -4576,6 +4825,7 @@ static void do_action(int id) {
         transmog_refresh();
         notice(g_transmog ? "Transmog on" : "Transmog off");
         break;
+    case MI_TMREADME: transmog_readme(); break;               /* mods/transmog/README.txt, read inside the game */
     case MI_ENEMYINFO:
         g_enemy_info = !g_enemy_info;
         mods_folder(); enemy_info_load(EI_DIR "/enemy_info.ini"); enemy_info_set(g_enemy_info);
@@ -4602,7 +4852,12 @@ static void do_action(int id) {
         open_folder(p);
         break;
     }
-    case MI_TMREADME: transmog_readme(); break;               /* mods/transmog/README.txt, read inside the game */
+    case MI_TMEDIT:                                              /* adds the party's names and what they wear, then opens it */
+        transmog_load(NULL);                                     /* what is in the file first: edits not reloaded yet stay */
+        transmog_save();
+        open_folder("transmog.ini");
+        notice("transmog.ini: replace \"worn\" with an item number, save, then Mods > Reload transmog.ini");
+        break;
     case MI_TMITEMS: {                                           /* every piece of equipment's number, from the ROM, in the game's language */
         int n = transmog_write_items(TM_DIR "/transmog_items.txt", g_fw_language);
         if (n < 0) { notice("Couldn't write transmog_items.txt (the item names weren't found in the ROM)"); break; }
@@ -4672,6 +4927,15 @@ static void do_action(int id) {
     case MI_SAVE_IMPORT: save_import(); break;
     case MI_SAVE_SLOTS: save_slots(); break;
     case MI_TMOUTFITS: transmog_outfits(); break;           /* Mods > Transmog > Outfits (like the save slots) */
+    case MI_SNAP_SAVE: sn_take(g_snap_slot - 1, 0); break;
+    case MI_SNAP_LOAD: sn_load(g_snap_slot - 1); break;
+    case MI_SNAPS: snapshots_window(); break;
+    case MI_SNAP_UNDO: sn_load(SN_UNDO); break;
+    case MI_SNAP_AUTO:
+        g_snap_auto = !g_snap_auto; g_sn_auto_at = 0; settings_save(); menu_sync();
+        sn_say("Snapshots", g_snap_auto ? "an automatic snapshot every 5 minutes of play" : "no automatic snapshots any more");
+        break;
+    case MI_SNAP_HELP: info_box(SDL_MESSAGEBOX_INFORMATION, "Snapshots", SNAP_HELP, g_win); break;
     case MI_OUTLINE0: case MI_OUTLINE0 + 1: case MI_OUTLINE0 + 2:
         g_gl_outline = id == MI_OUTLINE0 ? 1 : id == MI_OUTLINE0 + 1 ? 2 : 0;
         notice("Outlines: %s", g_gl_outline == 1 ? "thin" : g_gl_outline == 2 ? "medium" : "like the DS");
@@ -4792,12 +5056,12 @@ static void do_action(int id) {
         g_fullscreen = !g_fullscreen;
         g_menu_peek = 0;
         menu_strip(0);
-        if (g_fullscreen) { menu_show(0); SDL_SetWindowFullscreen(g_win, SDL_WINDOW_FULLSCREEN_DESKTOP); }
+        if (g_fullscreen) { menu_show(0); window_fullscreen(g_win, 1); }
         else {
             /* back to a window: its frame (title bar, borders) first, then the
              * menu bar, then its size and a place on the screen (GitHub #11:
              * it came back frameless, stuck in the corner) */
-            SDL_SetWindowFullscreen(g_win, 0);
+            window_fullscreen(g_win, 0);
             SDL_SetWindowBordered(g_win, SDL_TRUE);
             SDL_SetWindowResizable(g_win, SDL_TRUE);
             window_fix_frame(g_win);
@@ -4818,6 +5082,7 @@ static void do_action(int id) {
         if (!ingame_menu_is_open()) ingame_menu_open();
         break;
     case MI_UPDATE_AUTO: g_update_auto = !g_update_auto; settings_save(); break;
+    case MI_AR_OVERLAY: g_battle_overlay = !g_battle_overlay; settings_save(); notice(g_battle_overlay ? "Battle overlay on" : "Battle overlay off"); break;
     case MI_RESEARCH: research_toggle(); break;
     case MI_RESEARCH_ABOUT: research_about(); break;
     case MI_COUNT_ME:
@@ -4890,6 +5155,9 @@ static void hotkey(int a) {
     case CA_SHOT: do_action(MI_SHOT); break;
     case CA_REPORT: do_action(MI_REPORT); break;
     case CA_HDTEXT: do_action(MI_HD_TEXT); break;
+    case CA_SNAP_TAKE: do_action(MI_SNAP_SAVE); break;
+    case CA_SNAP_LOAD: do_action(MI_SNAP_LOAD); break;
+    case CA_SNAPS: do_action(MI_SNAPS); break;
     case CA_MENU: if (g_gl) { if (ingame_menu_is_open()) ingame_menu_close(); else ingame_menu_open(); } break;
     }
 }
@@ -5040,10 +5308,10 @@ static void handle_events(void) {
         }
         switch (e.type) {
         case SDL_QUIT: quit_ask(); break;
-        case SDL_MOUSEWHEEL:                                     /* over the battle log: scrolls it back; else the free camera: closer / further */
-            if (!g_win || e.wheel.windowID != SDL_GetWindowID(g_win)) break;
-            if (battle_log_wheel(e.wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -e.wheel.y : e.wheel.y)) break;
-            if (g_patch_free_camera) {
+        case SDL_MOUSEWHEEL:                                     /* the battle log: the wheel over it scrolls back; */
+            if (g_win && e.wheel.windowID == SDL_GetWindowID(g_win) && battle_log_wheel(e.wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -e.wheel.y : e.wheel.y)) break;
+                                                                 /* elsewhere, the free camera: closer / further */
+            if (g_win && e.wheel.windowID == SDL_GetWindowID(g_win) && g_patch_free_camera) {
                 free_camera_zoom_wheel(e.wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -e.wheel.y : e.wheel.y);
                 notice("Camera distance %d%%", free_camera_zoom_percent());
             }
@@ -5165,6 +5433,7 @@ void frontend_frame(void) {
     { extern double g_t2d_ms; static double last; pr->d2 = (float)(g_t2d_ms - last); last = g_t2d_ms; }
     pr->audio_ms = (int)(sound_buffered() * 1000 / 32768);
     handle_events();
+    sn_frame();
     if (!g_headless) {                                          /* music packs: not while playing together (each DS's memory must match) */
         static int was = -1; int want = g_mus_pack && !session_running();
         if (want != was) { if (was >= 0 || !want) music_enable(want); was = want; }
