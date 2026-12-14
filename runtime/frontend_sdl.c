@@ -45,6 +45,7 @@
 #include "transmog.h"
 #include "enemy_info.h"
 #include "battle_log.h"
+#include "seed_info.h"
 #include "cheats.h"
 #define DISCORD_INVITE "https://discord.gg/CczgRv36NK"                   /* the players' Discord server (Help > Join the Discord) */
 #include "text_hd.h"
@@ -114,6 +115,7 @@ static void transmog_folder(void) {
 }
 static int g_enemy_info = 1;                                      /* Mods: enemy info in battles (enemy_info.c, mods/enemy_info/enemy_info.ini) */
 static int g_battle_log = 0;                                      /* Mods: battle log (battle_log.c, mods/battle_log/battle_log.ini) */
+static int g_seed_info = 0;                                       /* Mods: the seeds of pots, barrels and chests in a panel (seed_info.c) */
 
 /* The mods' own files (enemy info, battle log) are in the mods folder next to the game, each mod in a
  * folder of its own: mods/enemy_info/, mods/battle_log/ (mods_folder() makes them). */
@@ -866,6 +868,7 @@ static void settings_load(void) {
         else if (!strcmp(key, "transmog")) g_transmog = atoi(val) != 0;
         else if (!strcmp(key, "enemy_info")) g_enemy_info = atoi(val) != 0;
         else if (!strcmp(key, "battle_log")) g_battle_log = atoi(val) != 0;
+        else if (!strcmp(key, "seed_info")) g_seed_info = atoi(val) != 0;
         else if (!strcmp(key, "music_song_names")) g_mus_names = atoi(val) != 0;
         else if (!strcmp(key, "music_pack_volume")) { int v = atoi(val); if (v >= 0 && v <= 200) g_mus_vol = v; }
         else if (!strcmp(key, "discord")) g_discord = atoi(val) != 0;
@@ -955,6 +958,8 @@ static void settings_save(void) {
     fprintf(f, "enemy_info = %d\n", g_enemy_info);
     fprintf(f, "# Mods: battle log (the current battle's lines in a panel; more in mods/battle_log/battle_log.ini): 0 or 1\n");
     fprintf(f, "battle_log = %d\n", g_battle_log);
+    fprintf(f, "# Mods: the seeds of pots, barrels and treasure map chests in a small panel (outside battles): 0 or 1\n");
+    fprintf(f, "seed_info = %d\n", g_seed_info);
     fprintf(f, "# Mods: a notice with each song's name as it starts (to find which file replaces it): 0 or 1\n");
     fprintf(f, "music_song_names = %d\n", g_mus_names);
     fprintf(f, "# Mods: how loud the recordings are against the game's sounds, in %% (0 to 200)\n");
@@ -1276,6 +1281,7 @@ void frontend_init(int argc, char** argv) {
     mods_folder();                                              /* the mods' folders: mods/<mod>/ */
     enemy_info_load(EI_DIR "/enemy_info.ini"); enemy_info_set(g_enemy_info);   /* Mods: enemy info in battles */
     battle_log_load(BL_DIR "/battle_log.ini"); battle_log_set(g_battle_log);   /* Mods: battle log */
+    seed_info_set(g_seed_info);                                 /* Mods: seeds */
     cheats_load("cheats.ini"); cheats_block(g_headless);        /* the Cheats menu (cheats.c; off in replays and sessions) */
     if (g_opt.dlc) backup_unlock_dlc();                        /* before the game reads the save */
     if (getenv("DQIX_MODE")) g_classic = strcmp(getenv("DQIX_MODE"), "enhanced") != 0;   /* tests */
@@ -2474,6 +2480,12 @@ static void present_gl(void) {
         const uint8_t* lg = r[2] > 0 ? NULL : battle_log_draw(w, h, lr);
         if (lg) { int lw, lh; battle_log_layer_size(&lw, &lh); gl_set_log(lg, lw, lh); }
         for (int i = 0; i < 4; i++) v.log[i] = (float)lr[i];
+        if (r[2] > 0 || lr[2] > 0) seed_info_redraw();          /* (the same layer: drawn again when they're gone) */
+        else {                                                   /* Mods: the seeds, in the battle log's place outside battles */
+            const uint8_t* sd = seed_info_draw(w, h, lr);
+            if (sd) { int lw, lh; seed_info_layer_size(&lw, &lh); gl_set_log(sd, lw, lh); }
+            for (int i = 0; i < 4; i++) v.log[i] = (float)lr[i];
+        }
     }
     {   /* playing together: the chat box (not in screenshots or reports: those draw again without it) */
         int r[4]; const uint8_t* c = chat_draw(w, h, r);
@@ -2599,6 +2611,7 @@ static void menu_sync(void) {
     menu_check(MI_TRANSMOG, g_transmog);
     menu_check(MI_ENEMYINFO, g_enemy_info);
     menu_check(MI_BATTLELOG, g_battle_log);
+    menu_check(MI_SEEDINFO, g_seed_info);
     menu_check(MI_EIREVEAL, enemy_info_reveal_all());
     for (int i = MI_CH_FIRST; i <= MI_CH_LAST; i++) { menu_check(i, cheats_checked(i)); menu_enable(i, cheats_available() || i == MI_CH_HELP); }
     menu_check(MI_SOFT_SHADOWS, g_gl_soft_alpha != 0); menu_enable(MI_SOFT_SHADOWS, g_gl && !g_classic);
@@ -4796,6 +4809,10 @@ static void do_action(int id) {
         g_battle_log = !g_battle_log;
         mods_folder(); battle_log_load(BL_DIR "/battle_log.ini"); battle_log_set(g_battle_log);
         notice(g_battle_log ? "Battle log on: the current battle's lines in the top right corner (mods/battle_log/battle_log.ini)" : "Battle log off");
+        break;
+    case MI_SEEDINFO:
+        g_seed_info = !g_seed_info; seed_info_set(g_seed_info);
+        notice(g_seed_info ? "Seeds on: pots & barrels' next roll, the treasure map's seed and the chest timer (top right, outside battles)" : "Seeds off");
         break;
     case MI_BLOGFILE: {
         const char* p = battle_log_file();                       /* the newest battle's file (none yet: battle_log.ini) */
